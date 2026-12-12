@@ -12,7 +12,9 @@
 //! animated images), Notifications, Storage and data, and
 //! Help and feedback. The Keyboard shortcuts root row opens
 //! the shortcuts dialog directly, the native entry's
-//! destination; no shortcuts page stands behind it. The
+//! destination; no shortcuts page stands behind it, and
+//! the Chats theme row opens the theme chooser dialog the
+//! same way, its pick staged until OK. The
 //! whatNext family touches no WhatsApp account state and
 //! drills from Advanced, its one root door in the egui row
 //! order: Advanced (language, the renderer
@@ -225,9 +227,6 @@ pub enum SettingsPage {
     DefaultTimer,
     /// Chats list, the egui Chat settings panel.
     Chats,
-    /// Theme picker (light, dark, system default), the
-    /// egui theme chooser dialog as a drilled page.
-    ThemePicker,
     /// Chat wallpaper picker, drilled from Custom theme
     /// where the egui shell keeps the wallpaper row.
     Wallpaper,
@@ -269,7 +268,6 @@ impl SettingsPage {
             Self::LockedChats => "Locked chats",
             Self::DefaultTimer => "Default message timer",
             Self::Chats => "Chat",
-            Self::ThemePicker => "Theme",
             Self::Wallpaper => "Chat wallpaper",
             Self::Notifications => "Notifications",
             Self::NotificationCategory(kind) => kind.title(),
@@ -296,7 +294,6 @@ impl SettingsPage {
             Self::LockedChats => "privacy.locked_chats",
             Self::DefaultTimer => "privacy.default_timer",
             Self::Chats => "chats_page.title",
-            Self::ThemePicker => "appearance.theme",
             Self::Wallpaper => "chats_page.wallpaper",
             Self::Notifications => "settings.notifications",
             Self::NotificationCategory(kind) => kind.title_key(),
@@ -312,8 +309,8 @@ impl SettingsPage {
 
     /// Where the header back arrow leads; `None` at the root,
     /// whose header carries no back control. Audience, blocked,
-    /// locked and timer pages drill inside Privacy, the theme
-    /// picker drills inside Chats, and the wallpaper picker
+    /// locked and timer pages drill inside Privacy and the
+    /// wallpaper picker
     /// drills inside Custom theme, the egui steps. Account
     /// drills inside Privacy and Storage inside Chats, the
     /// pages whose rows open them; Custom theme and App lock
@@ -327,7 +324,7 @@ impl SettingsPage {
             | Self::BlockedContacts
             | Self::LockedChats
             | Self::DefaultTimer => Some(Self::Privacy),
-            Self::ThemePicker | Self::Storage => Some(Self::Chats),
+            Self::Storage => Some(Self::Chats),
             Self::Account => Some(Self::Privacy),
             Self::CustomTheme | Self::AppLockSetup => Some(Self::Advanced),
             Self::Wallpaper => Some(Self::CustomTheme),
@@ -1913,9 +1910,9 @@ impl SettingsDeepState {
     }
 
     /// The same values standing on `page`. State is `Copy`, so
-    /// a caller that routes straight to one page (the theme
-    /// picker from a theme door, app lock setup from a lock
-    /// door) paints that page without mutating the page its
+    /// a caller that routes straight to one page (app lock
+    /// setup from a lock door) paints that page without
+    /// mutating the page its
     /// own settings panel stands on; every other value, the
     /// standing theme choice and app lock stage included,
     /// carries over untouched.
@@ -2216,6 +2213,7 @@ impl SettingsDeepState {
             // confirmations, external pages, file and list
             // pickers, and anything that leaves this panel.
             SettingsAction::OpenShortcutsDialog
+            | SettingsAction::OpenThemeDialog
             | SettingsAction::ClearSearch
             | SettingsAction::EditSettingsSearch
             | SettingsAction::FocusPinPassword
@@ -2288,6 +2286,11 @@ pub enum SettingsAction {
     /// shortcuts dialog, the native entry's destination.
     /// No page stands behind the row.
     OpenShortcutsDialog,
+    /// Chats Theme row: the caller opens the theme
+    /// chooser dialog, the native row's destination.
+    /// No page stands behind the row, and the pick
+    /// stages in the dialog until OK commits it.
+    OpenThemeDialog,
     /// Root search clear control. The query text itself is
     /// caller-owned input, like the composer draft.
     ClearSearch,
@@ -2391,7 +2394,9 @@ pub enum SettingsAction {
     OpenLockedChat(usize),
     /// Default disappearing timer picked.
     SetDefaultTimer(TimerChoice),
-    /// Theme choice picked.
+    /// Theme dialog OK: the staged choice commits.
+    /// A radio pick inside the dialog never sends
+    /// this; only the confirming action does.
     SetThemeChoice(ThemeChoice),
     /// Wallpaper choice picked.
     SetWallpaper(WallpaperChoice),
@@ -3150,7 +3155,6 @@ pub fn render<T: 'static>(
         SettingsPage::LockedChats => locked_body(props, cx, on_action).into_any_element(),
         SettingsPage::DefaultTimer => timer_body(props, cx, on_action).into_any_element(),
         SettingsPage::Chats => chats_body(props, cx, on_action).into_any_element(),
-        SettingsPage::ThemePicker => theme_body(props, cx, on_action).into_any_element(),
         SettingsPage::Wallpaper => wallpaper_body(props, cx, on_action).into_any_element(),
         SettingsPage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
         SettingsPage::NotificationCategory(kind) => {
@@ -3203,19 +3207,6 @@ pub fn render_page<T: 'static>(
     let state = props.state.at_page(page);
     let props = SettingsDeepProps { state: &state, ..*props };
     render(&props, cx, on_action)
-}
-
-/// The theme picker page (system, light, dark, with preview)
-/// from the caller's standing values; [`render_page`] named
-/// for the theme door. The standing choice paints selected
-/// from `props.state.theme_choice`, never from the scheme
-/// alone, so a system choice stays visibly system.
-pub fn render_theme_picker<T: 'static>(
-    props: &SettingsDeepProps<'_>,
-    cx: &mut Context<T>,
-    on_action: SettingsHandler<T>,
-) -> Div {
-    render_page(SettingsPage::ThemePicker, props, cx, on_action)
 }
 
 /// The whatNext custom theme page from the caller's standing
@@ -5481,7 +5472,7 @@ fn chats_body<T: 'static>(
             label("chats.theme", "Theme", props.locale),
             label(state.theme_choice.label_key(), state.theme_choice.label(), props.locale)
                 .to_string(),
-            SettingsAction::OpenPage(SettingsPage::ThemePicker),
+            SettingsAction::OpenThemeDialog,
             cx,
             on_action,
         ),
@@ -5709,30 +5700,169 @@ fn chat_preview(
         )
 }
 
-fn theme_body<T: 'static>(
-    props: &SettingsDeepProps<'_>,
+/// One answer from the theme chooser dialog: a radio
+/// stages its pick, Cancel discards it whole, and OK
+/// commits it. The caller owns the staged pick, the
+/// egui `theme_dialog_pick` beside its open flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeDialogAction {
+    /// A radio was picked; stage it, commit nothing.
+    Pick(ThemeChoice),
+    /// Cancel, the backdrop or Escape: discard.
+    Cancel,
+    /// OK: commit the staged pick.
+    Confirm,
+}
+
+/// The dialog card width for a window, the egui rule:
+/// 272 pt of content inside the 24 pt frame padding,
+/// yielding on a narrow window so the card keeps its
+/// 16 pt edge margins.
+fn theme_dialog_width(window_w: f32) -> f32 {
+    272.0_f32.min((window_w - 80.0).max(0.0)) + 48.0
+}
+
+/// The Theme chooser modal, the egui dialog whole: the
+/// Chats theme row opens it directly over a dim, the
+/// title over Light, Dark and System default radios in
+/// the native order (the 52 pt radio row, ring left of
+/// the label), and the action row with Cancel as the
+/// quiet outline and OK as the accent filled pill. The
+/// radios only stage `pick`; the standing choice moves
+/// on OK alone, and Cancel, Escape and a backdrop press
+/// discard the staged pick. Trap order is the radios,
+/// Cancel, then OK; `focus_index` marks the trapped
+/// control the caller walks.
+#[allow(clippy::too_many_arguments)]
+pub fn theme_dialog<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    pick: ThemeChoice,
+    focus_index: usize,
+    window_w: f32,
     cx: &mut Context<T>,
-    on_action: SettingsHandler<T>,
+    on_action: fn(&mut T, ThemeDialogAction, &mut Context<T>),
 ) -> Div {
-    // The egui theme chooser set whole: Light, Dark and
-    // System default radios under the Theme header, no
-    // preview, wallpaper row or custom colors note. The
-    // wallpaper stands under Custom theme, its egui home.
-    let mut children: Vec<AnyElement> = Vec::new();
-    for (index, choice) in ThemeChoice::ALL.iter().enumerate() {
-        let choice = *choice;
-        children.push(radio_row(
-            props,
-            ("settings-theme", index),
-            label(choice.label_key(), choice.label(), props.locale),
-            String::new(),
-            props.state.theme_choice == choice,
-            SettingsAction::SetThemeChoice(choice),
-            cx,
-            on_action,
-        ));
-    }
-    div().flex().flex_col().children(children)
+    let colors = theme.colors;
+    let title = label("appearance.theme", "Theme", locale);
+    let cancel = label("common.cancel", "Cancel", locale);
+    let ok = label("common.ok", "OK", locale);
+    let radios: Vec<AnyElement> = ThemeChoice::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            let choice = *choice;
+            let selected = pick == choice;
+            let text = label(choice.label_key(), choice.label(), locale);
+            a11y::radio(text.to_string(), selected, index + 1, ThemeChoice::ALL.len())
+                .apply(div().id(("theme-dialog-radio", index)))
+                .h(px(52.0))
+                .px(px(theme.spacing.s2))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .rounded(px(theme.radius.small))
+                .border_2()
+                .border_color(
+                    if focus_index == index { colors.accent } else { colors.popup }.gpui(),
+                )
+                .cursor_pointer()
+                .child(radio(theme, selected))
+                .child(
+                    div()
+                        .text_color(colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.body))
+                        .child(text),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, ThemeDialogAction::Pick(choice), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    div()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(colors.modal_backdrop.gpui())
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, ThemeDialogAction::Cancel, cx);
+            }),
+        )
+        .child(
+            surface(theme)
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|_this, _event, _window, cx| cx.stop_propagation()),
+                )
+                .w(px(theme_dialog_width(window_w)))
+                .p(px(theme.layout.dialog_padding))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.dialog_title))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(div().pt(px(theme.spacing.s2)).flex().flex_col().children(radios))
+                .child(
+                    div()
+                        .pt(px(theme.spacing.s6))
+                        .flex()
+                        .justify_between()
+                        .gap(px(theme.spacing.s2))
+                        .child(
+                            a11y::button(cancel.to_string())
+                                .apply(div().id("theme-dialog-cancel"))
+                                .px(px(theme.spacing.s4))
+                                .py(px(theme.spacing.s2))
+                                .rounded(px(theme.radius.button_medium))
+                                .border_2()
+                                .border_color(
+                                    if focus_index == 3 { colors.accent } else { colors.hairline }
+                                        .gpui(),
+                                )
+                                .text_color(colors.text_primary.gpui())
+                                .text_size(px(theme.type_scale.body2))
+                                .cursor_pointer()
+                                .child(cancel)
+                                .on_click(cx.listener(move |this, _event, _window, cx| {
+                                    on_action(this, ThemeDialogAction::Cancel, cx);
+                                })),
+                        )
+                        .child(
+                            a11y::default_button(ok.to_string())
+                                .apply(div().id("theme-dialog-ok"))
+                                .px(px(theme.spacing.s4))
+                                .py(px(theme.spacing.s2))
+                                .rounded(px(theme.radius.button_medium))
+                                .border_2()
+                                .border_color(
+                                    if focus_index == 4 {
+                                        colors.text_primary
+                                    } else {
+                                        colors.accent
+                                    }
+                                    .gpui(),
+                                )
+                                .bg(colors.accent.gpui())
+                                .text_color(colors.on_accent.gpui())
+                                .text_size(px(theme.type_scale.body2))
+                                .cursor_pointer()
+                                .child(ok)
+                                .on_click(cx.listener(move |this, _event, _window, cx| {
+                                    on_action(this, ThemeDialogAction::Confirm, cx);
+                                })),
+                        ),
+                ),
+        )
 }
 
 fn wallpaper_body<T: 'static>(
@@ -8341,9 +8471,7 @@ mod tests {
             pin_len: 3,
             ..SettingsDeepState::default()
         };
-        for page in
-            [SettingsPage::ThemePicker, SettingsPage::CustomTheme, SettingsPage::AppLockSetup]
-        {
+        for page in [SettingsPage::Chats, SettingsPage::CustomTheme, SettingsPage::AppLockSetup] {
             let moved = state.at_page(page);
             assert_eq!(moved.page, page);
             assert_eq!(moved.theme_choice, ThemeChoice::Dark);
@@ -8585,7 +8713,16 @@ mod tests {
         assert_eq!(SettingsPage::Chats.title(), "Chat");
         assert_eq!(SettingsPage::Chats.title_key(), "chats_page.title");
         assert_eq!(ThemeChoice::ALL, [ThemeChoice::Light, ThemeChoice::Dark, ThemeChoice::System]);
-        assert_eq!(SettingsPage::ThemePicker.parent(), Some(SettingsPage::Chats));
+        // The theme row opens the chooser dialog, the
+        // egui destination; no theme page stands behind
+        // it, the ask settles nothing here, and the
+        // dialog card is the egui 272 pt content inside
+        // its frame, yielding on a narrow window.
+        let mut state = SettingsDeepState { page: SettingsPage::Chats, ..Default::default() };
+        assert!(!state.apply(SettingsAction::OpenThemeDialog));
+        assert_eq!(state.page, SettingsPage::Chats);
+        assert_eq!(theme_dialog_width(1440.0), 320.0);
+        assert_eq!(theme_dialog_width(320.0), 288.0);
         assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
         let src = include_str!(concat!("settings_deep", ".rs"));
         let start = src.find("fn chats_body").expect("chats body");
@@ -8602,6 +8739,7 @@ mod tests {
         let positions: Vec<usize> =
             order.iter().map(|id| body.find(id).expect("row stands")).collect();
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui row order");
+        assert!(body.contains("OpenThemeDialog"), "the theme row opens the dialog");
         for gone in [
             concat!("settings-chats-", "wallpaper"),
             concat!("settings-chats-", "font-size"),
@@ -8863,7 +9001,6 @@ mod tests {
             SettingsPage::LockedChats,
             SettingsPage::DefaultTimer,
             SettingsPage::Chats,
-            SettingsPage::ThemePicker,
             SettingsPage::Wallpaper,
             SettingsPage::Notifications,
             SettingsPage::Storage,

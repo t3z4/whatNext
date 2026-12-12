@@ -4986,13 +4986,17 @@ mod tests {
         // dialog title, Calls heading and OK label
         // sites landing where the page section label
         // and the old dialog title and close sites
-        // stood. 3032 at batch 44: the chat list lane
+        // stood. 3034 at batch 44: the chat list lane
         // self chat row names the you suffix key the
         // catalog already carried at its one title site,
-        // and the labels lane names the retry key the
+        // the labels lane names the retry key the
         // catalog already carried at the category
-        // directory retry site.
-        assert_eq!(checked, 3032, "statically named lookup keys scanned");
+        // directory retry site, and the shell lane theme
+        // chooser dialog names its title, Cancel and OK
+        // keys the catalog already carried at its three
+        // label sites, over the retired theme page
+        // title key site.
+        assert_eq!(checked, 3034, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17336,11 +17340,14 @@ mod tests {
         // shell lane shortcuts dialog retires the same
         // 53 duplicate and page key literal sites the
         // checked pin records, no catalog row added.
-        // 7321 at batch 44: the chat list lane self
+        // 7323 at batch 44: the chat list lane self
         // chat title literal site and the labels lane
         // retry literal site land over keys the catalog
-        // already carried, no catalog row added.
-        assert_eq!(checked, 7321, "key-shaped literal sites scanned");
+        // already carried, and the shell lane theme
+        // chooser dialog title and action key literal
+        // sites land over the retired theme page title
+        // key literal, no catalog row added.
+        assert_eq!(checked, 7323, "key-shaped literal sites scanned");
     }
 
     #[test]

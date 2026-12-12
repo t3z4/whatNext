@@ -20,9 +20,11 @@ use crate::settings_deep::SettingsPage;
 pub enum DeepRoute {
     /// A deep settings page, painted through
     /// `settings_deep::render_page` (or its named doors
-    /// `render_theme_picker`, `render_custom_theme` and
-    /// `render_app_lock_setup`) from the caller's standing
-    /// `SettingsDeepState`.
+    /// `render_custom_theme` and `render_app_lock_setup`)
+    /// from the caller's standing `SettingsDeepState`.
+    /// Theme routes to Chats, the page its row lives on:
+    /// the chooser itself is a dialog over that page,
+    /// never a page of its own.
     Settings(SettingsPage),
     /// The media location picker, painted through
     /// `media::render_location` from a caller-owned
@@ -131,7 +133,7 @@ impl Surface {
             | Self::Search
             | Self::Archived => DeepRoute::ShellDeep,
             Self::Settings => DeepRoute::Settings(SettingsPage::Root),
-            Self::Theme => DeepRoute::Settings(SettingsPage::ThemePicker),
+            Self::Theme => DeepRoute::Settings(SettingsPage::Chats),
             Self::About => DeepRoute::Settings(SettingsPage::Help),
             Self::Location => DeepRoute::LocationPicker,
             Self::Lock => DeepRoute::AppLock,
@@ -179,7 +181,7 @@ mod tests {
             (Surface::Communities, DeepRoute::ShellDeep),
             (Surface::Calls, DeepRoute::ShellDeep),
             (Surface::Settings, DeepRoute::Settings(SettingsPage::Root)),
-            (Surface::Theme, DeepRoute::Settings(SettingsPage::ThemePicker)),
+            (Surface::Theme, DeepRoute::Settings(SettingsPage::Chats)),
             (Surface::Lock, DeepRoute::AppLock),
             (Surface::Location, DeepRoute::LocationPicker),
             (Surface::Media, DeepRoute::ShellDeep),
