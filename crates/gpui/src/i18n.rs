@@ -4971,7 +4971,16 @@ mod tests {
         // Account door in Privacy and the Storage door
         // in Chats at four label sites the retired root
         // rows named through the entry table instead.
-        assert_eq!(checked, 3079, "statically named lookup keys scanned");
+        // 3026 at batch 43: the shell lane shortcuts
+        // dialog retires the deep settings shortcut
+        // table and the shell label table that named
+        // the same 26 chords a second and third time,
+        // and the retired shortcuts page title key,
+        // over the dialog title, Calls heading and OK
+        // label sites landing where the page section
+        // label and the old dialog title and close
+        // sites stood.
+        assert_eq!(checked, 3026, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17305,8 +17314,11 @@ mod tests {
         // retires the Account, Storage, Custom theme and
         // App lock root entry key literals over the
         // Profile entry and the Account and Storage door
-        // label sites landing.
-        assert_eq!(checked, 7368, "key-shaped literal sites scanned");
+        // label sites landing. 7315 at batch 43: the
+        // shell lane shortcuts dialog retires the same
+        // 53 duplicate and page key literal sites the
+        // checked pin records, no catalog row added.
+        assert_eq!(checked, 7315, "key-shaped literal sites scanned");
     }
 
     #[test]

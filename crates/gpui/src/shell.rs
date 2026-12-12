@@ -9381,10 +9381,12 @@ impl Shell {
         self.close_menu();
         // The clear dialog's keep-starred checkbox is a
         // third trap stop between cancel and confirm.
+        // The lists intro Continue and the shortcuts OK
+        // are each their dialog's one stop.
         self.dialog_state.focus_count =
             if matches!(kind, DialogKind::Confirm { action: ConfirmAction::ClearChat(_), .. }) {
                 3
-            } else if matches!(kind, DialogKind::ListsIntro) {
+            } else if matches!(kind, DialogKind::ListsIntro | DialogKind::Shortcuts) {
                 1
             } else {
                 2
@@ -12443,6 +12445,13 @@ impl Shell {
             }
             SettingsAction::EditProfile => {
                 self.open_profile_editor(None, cx);
+                return;
+            }
+            SettingsAction::OpenShortcutsDialog => {
+                // The root row opens the modal directly,
+                // the egui panel row's destination; the
+                // settings page behind it never moves.
+                self.open_dialog(DialogKind::Shortcuts, cx);
                 return;
             }
             SettingsAction::EditAbout => {
@@ -27839,107 +27848,24 @@ impl Shell {
             )
     }
 
+    /// The Keyboard shortcuts modal, painted by the
+    /// settings module that owns its anatomy: the egui
+    /// dialog whole, opened by the settings root row and
+    /// the chat list kebab alike. The backdrop press and
+    /// the OK pill close through here; Escape closes
+    /// through the shortcut gate.
     fn shortcuts_dialog(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
-        let colors = theme.colors;
-        let rows: Vec<_> = platform::SHORTCUTS
-            .iter()
-            .map(|shortcut| {
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .py(px(theme.spacing.s1_5))
-                    .child(
-                        div()
-                            .text_size(px(theme.type_scale.body2))
-                            .text_color(colors.text_primary.gpui())
-                            .child(shortcut_label(shortcut.action, self.locale)),
-                    )
-                    .child(
-                        div()
-                            .px(px(theme.spacing.s2))
-                            .py(px(theme.spacing.half))
-                            .rounded(px(theme.radius.micro))
-                            .bg(colors.bg_search.gpui())
-                            .text_size(px(theme.type_scale.caption))
-                            .text_color(colors.text_secondary.gpui())
-                            .child(shortcut.chord),
-                    )
-            })
-            .collect();
-        // The backdrop answers a press with the close,
-        // the egui dialog rule; the card swallows its
-        // own presses so reading the table never
-        // dismisses it.
-        div()
-            .absolute()
-            .top(px(0.0))
-            .left(px(0.0))
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(colors.modal_backdrop.gpui())
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|shell, _event, _window, cx| {
-                    shell.close_dialog();
-                    cx.notify();
-                }),
-            )
-            .child(
-                primitives::surface(theme)
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(|_shell, _event, _window, cx| cx.stop_propagation()),
-                    )
-                    .w(px(560.0))
-                    .max_h(px(560.0))
-                    .p(px(theme.layout.dialog_padding))
-                    .flex()
-                    .flex_col()
-                    .gap(px(theme.spacing.s3))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(px(theme.type_scale.dialog_title))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(i18n::t("shortcuts.title", self.locale)),
-                            )
-                            .child(
-                                div()
-                                    .id("shortcuts-close")
-                                    .role(gpui::Role::Button)
-                                    .aria_label(self.label("common.close", "Close"))
-                                    .size(px(32.0))
-                                    .rounded_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(colors.text_secondary.gpui())
-                                    .cursor_pointer()
-                                    .hover(move |style| style.bg(colors.bg_search.gpui()))
-                                    .child("\u{2715}")
-                                    .on_click(cx.listener(|shell, _event, _window, cx| {
-                                        shell.close_dialog();
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("shortcuts-scroll")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .flex()
-                            .flex_col()
-                            .children(rows),
-                    ),
-            )
+        settings_deep::shortcuts_dialog(
+            theme,
+            self.locale,
+            self.platform.window.width,
+            self.platform.window.height,
+            cx,
+            |shell, cx| {
+                shell.close_dialog();
+                cx.notify();
+            },
+        )
     }
 
     /// The picker catalog for the standing recents: the
@@ -31314,42 +31240,6 @@ fn badge_disc(theme: Theme, count: u32) -> Div {
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::SEMIBOLD)
         .child(if count > 99 { "99+".to_owned() } else { count.to_string() })
-}
-
-/// Display label for one registry shortcut, in the dialog's
-/// voice; the registry's `label_key` stays the i18n handle.
-fn shortcut_label(action: ShortcutAction, locale: Locale) -> &'static str {
-    i18n::t(
-        match action {
-            ShortcutAction::NewChat => "shortcuts.new_chat",
-            ShortcutAction::NewGroup => "shortcuts.new_group",
-            ShortcutAction::NextChat => "shortcuts.next_chat",
-            ShortcutAction::PrevChat => "shortcuts.prev_chat_label",
-            ShortcutAction::CloseChat => "shortcuts.close_chat",
-            ShortcutAction::ToggleArchive => "shortcuts.archive",
-            ShortcutAction::TogglePin => "shortcuts.pin",
-            ShortcutAction::ToggleMute => "shortcuts.mute_chat",
-            ShortcutAction::MarkUnread => "shortcuts.mark_unread",
-            ShortcutAction::BlockChat => "shortcuts.block",
-            ShortcutAction::FocusSearch => "shortcuts.search",
-            ShortcutAction::SearchChat => "shortcuts.search_in_chat_label",
-            ShortcutAction::OpenSettings => "shortcuts.open_settings",
-            ShortcutAction::ProfileAbout => "shortcuts.profile_about_label",
-            ShortcutAction::ChatInfo => "shortcuts.chat_info_label",
-            ShortcutAction::AttachOptions => "shortcuts.attach",
-            ShortcutAction::EmojiPanel => "shortcuts.emoji_panel",
-            ShortcutAction::StickerPanel => "shortcuts.sticker_panel",
-            ShortcutAction::VoiceSpeedUp => "shortcuts.voice_speed_up_label",
-            ShortcutAction::VoiceSpeedDown => "shortcuts.voice_speed_down_label",
-            ShortcutAction::SendPtt => "shortcuts.send_voice",
-            ShortcutAction::EditLastMessage => "shortcuts.edit_last_label",
-            ShortcutAction::CallCamera => "shortcuts.call_camera_label",
-            ShortcutAction::CallMute => "shortcuts.call_mute_label",
-            ShortcutAction::CallHand => "shortcuts.call_hand",
-            ShortcutAction::CallEnd => "shortcuts.call_end",
-        },
-        locale,
-    )
 }
 
 #[cfg(test)]
@@ -39531,9 +39421,11 @@ mod tests {
 
     #[test]
     fn every_shortcut_has_a_label() {
+        // The dialog paints the registry label keys, the
+        // egui table's own keys, in both locales.
         for shortcut in platform::SHORTCUTS {
-            assert!(!shortcut_label(shortcut.action, Locale::En).is_empty());
-            assert!(!shortcut_label(shortcut.action, Locale::Id).is_empty());
+            assert!(!i18n::t(shortcut.label_key, Locale::En).is_empty());
+            assert!(!i18n::t(shortcut.label_key, Locale::Id).is_empty());
         }
     }
 

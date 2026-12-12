@@ -1148,7 +1148,7 @@ mod driver {
         ComposerEmoji,
         ComposerAttach,
         SettingsStorage,
-        SettingsShortcuts,
+        ShortcutsDialog,
         SettingsHelp,
         SettingsTheme,
         SettingsAppLock,
@@ -1250,7 +1250,7 @@ mod driver {
             (Self::ComposerEmoji, "composer-emoji", 1000.0),
             (Self::ComposerAttach, "composer-attach", 1000.0),
             (Self::SettingsStorage, "settings-storage", 440.0),
-            (Self::SettingsShortcuts, "settings-shortcuts", 440.0),
+            (Self::ShortcutsDialog, "shortcuts-dialog", 1000.0),
             (Self::SettingsHelp, "settings-help", 440.0),
             (Self::SettingsTheme, "settings-theme", 440.0),
             (Self::SettingsAppLock, "settings-app-lock", 440.0),
@@ -1335,7 +1335,7 @@ mod driver {
                     | Self::SettingsChats
                     | Self::SettingsNotifications
                     | Self::SettingsStorage
-                    | Self::SettingsShortcuts
+                    | Self::ShortcutsDialog
                     | Self::SettingsHelp
                     | Self::SettingsTheme
                     | Self::SettingsAppLock
@@ -1943,7 +1943,6 @@ mod driver {
                     ShotKind::SettingsChats => SettingsPage::Chats,
                     ShotKind::SettingsNotifications => SettingsPage::Notifications,
                     ShotKind::SettingsStorage => SettingsPage::Storage,
-                    ShotKind::SettingsShortcuts => SettingsPage::Shortcuts,
                     ShotKind::SettingsHelp => SettingsPage::Help,
                     ShotKind::SettingsTheme => SettingsPage::ThemePicker,
                     ShotKind::SettingsAppLock => SettingsPage::AppLockSetup,
@@ -3040,6 +3039,7 @@ mod driver {
     fn ignore_chat(_: &mut ShotView, _: ChatListAction, _: &mut Context<ShotView>) {}
     fn ignore_conversation(_: &mut ShotView, _: ConversationAction, _: &mut Context<ShotView>) {}
     fn ignore_settings(_: &mut ShotView, _: SettingsAction, _: &mut Context<ShotView>) {}
+    fn ignore_shortcuts_dialog(_: &mut ShotView, _: &mut Context<ShotView>) {}
     fn ignore_status(_: &mut ShotView, _: StatusAction, _: &mut Context<ShotView>) {}
     fn ignore_channels(_: &mut ShotView, _: ChannelsAction, _: &mut Context<ShotView>) {}
     fn ignore_communities(_: &mut ShotView, _: CommunitiesAction, _: &mut Context<ShotView>) {}
@@ -3071,7 +3071,6 @@ mod driver {
                 | ShotKind::SettingsChats
                 | ShotKind::SettingsNotifications
                 | ShotKind::SettingsStorage
-                | ShotKind::SettingsShortcuts
                 | ShotKind::SettingsHelp
                 | ShotKind::SettingsTheme
                 | ShotKind::SettingsAppLock
@@ -3086,6 +3085,15 @@ mod driver {
                     props.version = Some(env!("CARGO_PKG_VERSION"));
                     settings_deep::render(&props, cx, ignore_settings).into_any_element()
                 }
+                ShotKind::ShortcutsDialog => settings_deep::shortcuts_dialog(
+                    theme,
+                    self.locale,
+                    1000.0,
+                    900.0,
+                    cx,
+                    ignore_shortcuts_dialog,
+                )
+                .into_any_element(),
                 ShotKind::Status | ShotKind::StatusViewer | ShotKind::StatusComposer => {
                     let load = FeedLoad::Ready;
                     let props = StatusProps {
@@ -4326,7 +4334,7 @@ mod capture_tests {
             "settings-chats",
             "settings-notifications",
             "settings-storage",
-            "settings-shortcuts",
+            "shortcuts-dialog",
             "settings-help",
             "settings-theme",
             "settings-app-lock",

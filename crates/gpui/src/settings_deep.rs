@@ -9,10 +9,13 @@
 //! groups, calls, blocked contacts, locked chats, the default
 //! disappearing timer), Chats (theme, chat doodle, spell
 //! check, replace text with emoji, enter to send, autoplay
-//! animated images), Notifications, Storage and data,
-//! Keyboard shortcuts, and Help and feedback. The whatNext
-//! family sits under its own root section label and touches no
-//! WhatsApp account state: Advanced (language, the renderer
+//! animated images), Notifications, Storage and data, and
+//! Help and feedback. The Keyboard shortcuts root row opens
+//! the shortcuts dialog directly, the native entry's
+//! destination; no shortcuts page stands behind it. The
+//! whatNext family touches no WhatsApp account state and
+//! drills from Advanced, its one root door in the egui row
+//! order: Advanced (language, the renderer
 //! statement, render scale, frame rate cap, animations,
 //! debug logging, media quality and cache size, each
 //! persisted under its egui key and applied at its shell
@@ -62,7 +65,8 @@ use crate::app_lock::{self, LockAction};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{format_clock, Privacy};
-use crate::primitives::{slider, SliderState};
+use crate::platform::{self, ShortcutSection};
+use crate::primitives::{slider, surface, SliderState};
 use crate::theme::{Color, Theme};
 
 /// Panel width in points: the native list width the settings
@@ -237,8 +241,6 @@ pub enum SettingsPage {
     /// Manage storage, drilled inside Storage: the
     /// clearable folders and the per-chat media rows.
     ManageStorage,
-    /// Keyboard shortcuts table.
-    Shortcuts,
     /// Help and feedback page: an index over the three
     /// sub-pages below, the egui Help page.
     Help,
@@ -273,7 +275,6 @@ impl SettingsPage {
             Self::NotificationCategory(kind) => kind.title(),
             Self::Storage => "Storage and data",
             Self::ManageStorage => "Manage storage",
-            Self::Shortcuts => "Keyboard shortcuts",
             Self::Help => "Help and feedback",
             Self::HelpSub(kind) => kind.title(),
             Self::Advanced => "Advanced",
@@ -301,7 +302,6 @@ impl SettingsPage {
             Self::NotificationCategory(kind) => kind.title_key(),
             Self::Storage => "settings.storage_data",
             Self::ManageStorage => "settings.manage_storage",
-            Self::Shortcuts => "settings.panel_shortcuts",
             Self::Help => "settings.panel_help",
             Self::HelpSub(kind) => kind.title_key(),
             Self::Advanced => "settings.panel_advanced",
@@ -2215,7 +2215,8 @@ impl SettingsDeepState {
             // Caller-owned effects: account edits, destructive
             // confirmations, external pages, file and list
             // pickers, and anything that leaves this panel.
-            SettingsAction::ClearSearch
+            SettingsAction::OpenShortcutsDialog
+            | SettingsAction::ClearSearch
             | SettingsAction::EditSettingsSearch
             | SettingsAction::FocusPinPassword
             | SettingsAction::EditSpellPersonal
@@ -2283,6 +2284,10 @@ pub enum SettingsAction {
     OpenPage(SettingsPage),
     /// Header back arrow: step to the page's parent.
     Back,
+    /// Root Keyboard shortcuts row: the caller opens the
+    /// shortcuts dialog, the native entry's destination.
+    /// No page stands behind the row.
+    OpenShortcutsDialog,
     /// Root search clear control. The query text itself is
     /// caller-owned input, like the composer draft.
     ClearSearch,
@@ -2863,194 +2868,253 @@ fn manage_storage_body<T: 'static>(
 }
 
 // ----------------------------------------------------------------
-// Keyboard shortcuts table
+// Keyboard shortcuts dialog
 // ----------------------------------------------------------------
 
-/// Which block of the shortcuts page a row belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShortcutSection {
-    /// The main list.
-    Main,
-    /// The Calls block under its own heading.
-    Calls,
+/// The narrowest dialog body that still carries two
+/// columns, the egui dialog rule: below it a column is
+/// too narrow for the longest label beside its key caps,
+/// so the rows stack in one column in table order.
+const SHORTCUT_TWO_COLUMN_MIN_W: f32 = 720.0;
+
+/// How many columns the row block lays out at `width`.
+fn shortcut_column_count(width: f32) -> usize {
+    if width >= SHORTCUT_TWO_COLUMN_MIN_W {
+        2
+    } else {
+        1
+    }
 }
 
-/// One shortcut row: label and chord in display form, one key
-/// cap per `+`-separated part. The table ports the egui
-/// shell's bound set (`crates/app/src/shortcuts.rs`), so what
-/// the page lists is exactly what the app answers; native
-/// chords with no backed action stay absent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ShortcutRow {
-    /// Catalog key for the action label.
-    pub label_key: &'static str,
-    /// Action label, the source wording.
-    pub label: &'static str,
-    /// Chord as printed, for example `Ctrl+Alt+N`.
-    pub chord: &'static str,
-    /// Page section.
-    pub section: ShortcutSection,
+/// One key cap's width for `part`, the egui chip formula.
+fn shortcut_chip_width(part: &str) -> f32 {
+    14.0 + part.chars().count() as f32 * 7.0
 }
 
-/// The shortcut table in the reference dialog's order.
-pub const SHORTCUTS: &[ShortcutRow] = &[
-    ShortcutRow {
-        label_key: "shortcuts.mark_unread",
-        label: "Mark as unread",
-        chord: "Ctrl+Alt+Shift+U",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.mute",
-        label: "Mute",
-        chord: "Ctrl+Alt+Shift+M",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.archive",
-        label: "Archive chat",
-        chord: "Ctrl+Alt+Shift+E",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.pin",
-        label: "Pin chat",
-        chord: "Ctrl+Alt+Shift+P",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "settings.panel_search",
-        label: "Search",
-        chord: "Ctrl+Alt+/",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.search_chat",
-        label: "Search chat",
-        chord: "Ctrl+Shift+F",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.new_chat",
-        label: "New chat",
-        chord: "Ctrl+Alt+N",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.next_chat",
-        label: "Next chat",
-        chord: "Ctrl+Alt+Shift+]",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.prev_chat",
-        label: "Previous chat",
-        chord: "Ctrl+Alt+Shift+[",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.close_chat",
-        label: "Close chat",
-        chord: "Escape",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.new_group",
-        label: "New group",
-        chord: "Ctrl+Alt+Shift+N",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.profile_about",
-        label: "Profile and About",
-        chord: "Ctrl+Alt+P",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.voice_speed_up",
-        label: "Increase voice speed",
-        chord: "Shift+.",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.voice_speed_down",
-        label: "Decrease voice speed",
-        chord: "Shift+,",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "nav.settings",
-        label: "Settings",
-        chord: "Ctrl+Alt+,",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.emoji_panel",
-        label: "Emoji panel",
-        chord: "Ctrl+Alt+E",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.sticker_panel",
-        label: "Sticker panel",
-        chord: "Ctrl+Alt+S",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.chat_info",
-        label: "Open chat info",
-        chord: "Alt+I",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.block",
-        label: "Block chat",
-        chord: "Ctrl+Shift+B",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.attach_options",
-        label: "Open attachment options",
-        chord: "Alt+A",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.send_ptt",
-        label: "Send PTT",
-        chord: "Ctrl+Enter",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.edit_last",
-        label: "Edit last message",
-        chord: "Ctrl+ArrowUp",
-        section: ShortcutSection::Main,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.call_camera",
-        label: "Toggle camera",
-        chord: "Ctrl+Alt+V",
-        section: ShortcutSection::Calls,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.call_mute",
-        label: "Toggle mute",
-        chord: "Ctrl+Alt+M",
-        section: ShortcutSection::Calls,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.call_hand",
-        label: "Raise hand",
-        chord: "Ctrl+Alt+H",
-        section: ShortcutSection::Calls,
-    },
-    ShortcutRow {
-        label_key: "shortcuts.call_end",
-        label: "End call",
-        chord: "Ctrl+Alt+W",
-        section: ShortcutSection::Calls,
-    },
-];
+/// The full width of a chord's key caps, gaps included.
+fn shortcut_chips_width(chord: &str) -> f32 {
+    let parts: Vec<&str> = chord.split('+').collect();
+    parts.iter().map(|part| shortcut_chip_width(part)).sum::<f32>()
+        + 4.0 * parts.len().saturating_sub(1) as f32
+}
+
+/// Whether a row stacks its key caps under the label: the
+/// label and the caps together exceed the row, so side by
+/// side the caps would paint over the label's tail.
+fn shortcut_row_stacks(row_w: f32, label_w: f32, chord: &str) -> bool {
+    label_w + 12.0 + shortcut_chips_width(chord) > row_w
+}
+
+/// The dialog card size for a window, the egui rule: the
+/// window less its margins, capped at 880 by 640.
+fn shortcuts_dialog_size(window_w: f32, window_h: f32) -> (f32, f32) {
+    ((window_w - 32.0).clamp(0.0, 880.0), (window_h - 48.0).clamp(0.0, 640.0))
+}
+
+/// One dialog row: the action label on the left, its
+/// key-cap chips right-aligned, or under the label when
+/// the row is too narrow for both, the egui row whole.
+/// The 12 pt right inset keeps the caps clear of the
+/// scroll bar over the content's right edge.
+fn shortcut_dialog_row(
+    theme: Theme,
+    locale: Locale,
+    shortcut: &platform::Shortcut,
+    row_w: f32,
+) -> AnyElement {
+    let colors = theme.colors;
+    let text = i18n::t(shortcut.label_key, locale);
+    // The egui row measures the label at 13.5 pt; the
+    // estimate here only decides the stack, never paint.
+    let label_w = text.chars().count() as f32 * 6.75;
+    let stacks = shortcut_row_stacks(row_w, label_w, shortcut.chord);
+    let caps: Vec<AnyElement> = shortcut
+        .chord
+        .split('+')
+        .map(|part| {
+            div()
+                .w(px(shortcut_chip_width(part)))
+                .h(px(22.0))
+                .flex_none()
+                .rounded(px(5.0))
+                .bg(colors.bg_panel_alt.gpui())
+                .border_1()
+                .border_color(colors.border.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(11.0))
+                .child(part.to_string())
+                .into_any_element()
+        })
+        .collect();
+    let caps = div().flex().gap(px(4.0)).children(caps);
+    let name = div()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
+        .text_size(px(13.5))
+        .text_color(colors.text_primary.gpui())
+        .child(text.to_string());
+    let row = a11y::A11y::new(Role::Label, format!("{text}, {}", shortcut.chord))
+        .apply(div().id(shortcut.id).h(px(if stacks { 68.0 } else { 45.0 })).pr(px(12.0)).flex());
+    if stacks {
+        row.flex_col()
+            .justify_center()
+            .gap(px(theme.spacing.s2))
+            .child(name)
+            .child(div().flex().justify_end().child(caps))
+            .into_any_element()
+    } else {
+        row.items_center()
+            .gap(px(theme.spacing.s3))
+            .child(div().flex_1().min_w(px(0.0)).child(name))
+            .child(caps)
+            .into_any_element()
+    }
+}
+
+/// One section's rows in the reference dialog's row-major
+/// order: at two columns the rows deal out across the
+/// columns one row at a time, even rows down the left
+/// column and odd rows down the right; one column keeps
+/// the table order top to bottom.
+fn shortcut_dialog_columns(
+    theme: Theme,
+    locale: Locale,
+    section: ShortcutSection,
+    body_w: f32,
+) -> Div {
+    let rows: Vec<&platform::Shortcut> =
+        platform::SHORTCUTS.iter().filter(|shortcut| shortcut.section == section).collect();
+    let columns = shortcut_column_count(body_w);
+    let column_w = if columns == 2 { (body_w - theme.spacing.s2) / 2.0 } else { body_w };
+    let mut block = div().flex().gap(px(theme.spacing.s2));
+    for column in 0..columns {
+        let cells: Vec<AnyElement> = rows
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| index % columns == column)
+            .map(|(_, shortcut)| shortcut_dialog_row(theme, locale, shortcut, column_w - 12.0))
+            .collect();
+        block = block.child(div().flex_1().min_w(px(0.0)).flex().flex_col().children(cells));
+    }
+    block
+}
+
+/// The Keyboard shortcuts modal, the egui dialog whole:
+/// the settings list entry opens it directly over a dim,
+/// label and key-cap rows in two columns (one at narrow
+/// widths) with the Calls rows under their own heading,
+/// scrollable, and one green OK pill at the bottom
+/// right. There is no shortcuts settings page behind
+/// the entry. The rows render from the platform
+/// registry the bindings answer, so the dialog cannot
+/// promise a chord the app does not honor. A backdrop
+/// press or the OK pill closes through `on_close`;
+/// Escape stays with the caller's shortcut gate.
+pub fn shortcuts_dialog<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    window_w: f32,
+    window_h: f32,
+    cx: &mut Context<T>,
+    on_close: fn(&mut T, &mut Context<T>),
+) -> Div {
+    let colors = theme.colors;
+    let (width, height) = shortcuts_dialog_size(window_w, window_h);
+    let body_w = (width - 48.0).max(0.0);
+    let ok = label("shortcuts.ok", "OK", locale);
+    div()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(colors.modal_backdrop.gpui())
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, _event, _window, cx| {
+                on_close(this, cx);
+            }),
+        )
+        .child(
+            surface(theme)
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|_this, _event, _window, cx| cx.stop_propagation()),
+                )
+                .w(px(width))
+                .h(px(height))
+                .p(px(theme.layout.dialog_padding))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.dialog_title))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label("shortcuts.title", "Keyboard shortcuts", locale)),
+                )
+                .child(
+                    div()
+                        .id("shortcuts-scroll")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .pt(px(theme.spacing.s3))
+                        .child(shortcut_dialog_columns(
+                            theme,
+                            locale,
+                            ShortcutSection::Main,
+                            body_w,
+                        ))
+                        .child(
+                            div()
+                                .pt(px(theme.spacing.s4))
+                                .pb(px(theme.spacing.s3))
+                                .text_size(px(theme.type_scale.heading))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(label("shortcuts.calls", "Calls", locale)),
+                        )
+                        .child(shortcut_dialog_columns(
+                            theme,
+                            locale,
+                            ShortcutSection::Calls,
+                            body_w,
+                        )),
+                )
+                .child(
+                    div().pt(px(theme.spacing.s3)).flex().justify_end().child(
+                        a11y::default_button(ok.to_string())
+                            .apply(div().id("shortcuts-ok"))
+                            .px(px(theme.spacing.s5))
+                            .py(px(theme.spacing.s2_5))
+                            .rounded(px(theme.radius.button_medium))
+                            .bg(colors.accent.gpui())
+                            .text_color(colors.on_accent.gpui())
+                            .text_size(px(theme.type_scale.body2))
+                            .font_weight(FontWeight::MEDIUM)
+                            .cursor_pointer()
+                            .child(ok)
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_close(this, cx);
+                            }))
+                            .on_key_down(cx.listener(
+                                move |this, event: &KeyDownEvent, _window, cx| {
+                                    if row_key_activates(event.keystroke.key.as_str()) {
+                                        cx.stop_propagation();
+                                        on_close(this, cx);
+                                    }
+                                },
+                            )),
+                    ),
+                ),
+        )
+}
 
 // ----------------------------------------------------------------
 // Render
@@ -3094,7 +3158,6 @@ pub fn render<T: 'static>(
         }
         SettingsPage::Storage => storage_body(props, cx, on_action).into_any_element(),
         SettingsPage::ManageStorage => manage_storage_body(props, cx, on_action).into_any_element(),
-        SettingsPage::Shortcuts => shortcuts_body(props).into_any_element(),
         SettingsPage::Help => help_body(props, cx, on_action).into_any_element(),
         SettingsPage::HelpSub(kind) => help_sub_body(props, kind, cx, on_action),
         SettingsPage::Advanced => advanced_body(props, cx, on_action).into_any_element(),
@@ -3247,9 +3310,13 @@ fn header<T: 'static>(
         )
 }
 
-/// One root menu entry before search filtering.
+/// One root menu entry before search filtering. The
+/// action is the row's destination whole: Profile opens
+/// the editor and Keyboard shortcuts opens the dialog,
+/// the egui rows with no page behind them; every other
+/// row opens its page.
 struct RootEntry {
-    page: SettingsPage,
+    action: SettingsAction,
     icon: Icon,
     title_key: &'static str,
     title: &'static str,
@@ -3265,9 +3332,12 @@ struct RootEntry {
 /// panel carries none: Account drills from Privacy, Storage
 /// from Chats, and Custom theme and App lock from the head
 /// of Advanced, so every door stays reachable at its page.
+/// Profile and Keyboard shortcuts carry no page, exactly
+/// as the egui panel rows carry no tab: they open the
+/// profile editor and the shortcuts dialog directly.
 const ROOT_ROWS: &[RootEntry] = &[
     RootEntry {
-        page: SettingsPage::Profile,
+        action: SettingsAction::EditProfile,
         icon: Icon::AccountCircle,
         title_key: "settings.panel_profile",
         title: "Profile",
@@ -3275,7 +3345,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Name, profile photo, username",
     },
     RootEntry {
-        page: SettingsPage::Privacy,
+        action: SettingsAction::OpenPage(SettingsPage::Privacy),
         icon: Icon::Lock,
         title_key: "settings.panel_privacy",
         title: "Privacy",
@@ -3283,7 +3353,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Blocked contacts, disappearing messages",
     },
     RootEntry {
-        page: SettingsPage::Chats,
+        action: SettingsAction::OpenPage(SettingsPage::Chats),
         icon: Icon::ChatLines,
         title_key: "settings.chats",
         title: "Chats",
@@ -3291,7 +3361,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Theme, chat settings",
     },
     RootEntry {
-        page: SettingsPage::Notifications,
+        action: SettingsAction::OpenPage(SettingsPage::Notifications),
         icon: Icon::Bell,
         title_key: "settings.notifications",
         title: "Notifications",
@@ -3299,7 +3369,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Messages, groups, sounds",
     },
     RootEntry {
-        page: SettingsPage::Shortcuts,
+        action: SettingsAction::OpenShortcutsDialog,
         icon: Icon::Keyboard,
         title_key: "settings.panel_shortcuts",
         title: "Keyboard shortcuts",
@@ -3307,7 +3377,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Quick actions",
     },
     RootEntry {
-        page: SettingsPage::Advanced,
+        action: SettingsAction::OpenPage(SettingsPage::Advanced),
         icon: Icon::Settings,
         title_key: "settings.panel_advanced",
         title: "Advanced",
@@ -3315,7 +3385,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Renderer, quality, performance",
     },
     RootEntry {
-        page: SettingsPage::Help,
+        action: SettingsAction::OpenPage(SettingsPage::Help),
         icon: Icon::Help,
         title_key: "settings.panel_help",
         title: "Help and feedback",
@@ -3560,23 +3630,16 @@ fn root_row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    let page = entry.page;
-    let id = match page {
-        SettingsPage::Profile => "settings-root-profile",
-        SettingsPage::Privacy => "settings-root-privacy",
-        SettingsPage::Chats => "settings-root-chats",
-        SettingsPage::Notifications => "settings-root-notifications",
-        SettingsPage::Shortcuts => "settings-root-shortcuts",
-        SettingsPage::Advanced => "settings-root-advanced",
-        SettingsPage::Help => "settings-root-help",
+    let action = entry.action;
+    let id = match action {
+        SettingsAction::EditProfile => "settings-root-profile",
+        SettingsAction::OpenPage(SettingsPage::Privacy) => "settings-root-privacy",
+        SettingsAction::OpenPage(SettingsPage::Chats) => "settings-root-chats",
+        SettingsAction::OpenPage(SettingsPage::Notifications) => "settings-root-notifications",
+        SettingsAction::OpenShortcutsDialog => "settings-root-shortcuts",
+        SettingsAction::OpenPage(SettingsPage::Advanced) => "settings-root-advanced",
+        SettingsAction::OpenPage(SettingsPage::Help) => "settings-root-help",
         _ => "settings-root-row",
-    };
-    // The Profile row opens the editor itself, the egui
-    // row's destination; every other row opens its page.
-    let action = if page == SettingsPage::Profile {
-        SettingsAction::EditProfile
-    } else {
-        SettingsAction::OpenPage(page)
     };
     register_button_stop(id, label(entry.title_key, entry.title, props.locale).to_string(), action);
     let focused = stop_focused(props, id);
@@ -3602,9 +3665,10 @@ fn root_row<T: 'static>(
             label(entry.title_key, entry.title, props.locale).to_string(),
             label(entry.subtitle_key, entry.subtitle, props.locale).to_string(),
         ))
-        .when(page == SettingsPage::Help && props.update_available, |row| {
-            row.child(div().size(px(8.0)).rounded_full().bg(theme.colors.accent.gpui()))
-        })
+        .when(
+            action == SettingsAction::OpenPage(SettingsPage::Help) && props.update_available,
+            |row| row.child(div().size(px(8.0)).rounded_full().bg(theme.colors.accent.gpui())),
+        )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
         }))
@@ -6099,59 +6163,6 @@ fn storage_body<T: 'static>(
 }
 
 // ----------------------------------------------------------------
-// Keyboard shortcuts
-// ----------------------------------------------------------------
-
-fn shortcuts_body(props: &SettingsDeepProps<'_>) -> Div {
-    let theme = props.theme;
-    let mut children: Vec<AnyElement> = Vec::new();
-    for section in [ShortcutSection::Main, ShortcutSection::Calls] {
-        if section == ShortcutSection::Calls {
-            children.push(
-                section_label(theme, label("notifications.calls_row", "Calls", props.locale))
-                    .into_any_element(),
-            );
-        }
-        for row in SHORTCUTS.iter().filter(|row| row.section == section) {
-            let caps: Vec<AnyElement> = row
-                .chord
-                .split('+')
-                .map(|cap| {
-                    div()
-                        .px(px(theme.spacing.s2))
-                        .py(px(theme.spacing.half))
-                        .rounded(px(theme.radius.tiny))
-                        .bg(theme.colors.bg_search.gpui())
-                        .border_1()
-                        .border_color(theme.colors.border.gpui())
-                        .text_color(theme.colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .child(cap.to_string())
-                        .into_any_element()
-                })
-                .collect();
-            children.push(
-                div()
-                    .min_h(px(44.0))
-                    .px(px(theme.spacing.s4))
-                    .py(px(theme.spacing.s1_5))
-                    .flex()
-                    .items_center()
-                    .gap(px(theme.spacing.s3))
-                    .child(div().flex_1().text_size(px(theme.type_scale.body)).child(label(
-                        row.label_key,
-                        row.label,
-                        props.locale,
-                    )))
-                    .child(div().flex().gap(px(theme.spacing.s1)).children(caps))
-                    .into_any_element(),
-            );
-        }
-    }
-    div().flex().flex_col().children(children)
-}
-
-// ----------------------------------------------------------------
 // Help and feedback
 // ----------------------------------------------------------------
 
@@ -8238,20 +8249,30 @@ mod tests {
         // The root rows stand in the egui panel order
         // whole, one flat list: no Account, Storage,
         // Custom theme or App lock row, and Advanced
-        // between Keyboard shortcuts and Help.
-        let root_pages: Vec<SettingsPage> = ROOT_ROWS.iter().map(|entry| entry.page).collect();
+        // between Keyboard shortcuts and Help. Profile
+        // and Keyboard shortcuts open their surfaces
+        // directly, the egui rows with no page behind
+        // them; no shortcuts page stands to drill into.
+        let root_actions: Vec<SettingsAction> =
+            ROOT_ROWS.iter().map(|entry| entry.action).collect();
         assert_eq!(
-            root_pages,
+            root_actions,
             [
-                SettingsPage::Profile,
-                SettingsPage::Privacy,
-                SettingsPage::Chats,
-                SettingsPage::Notifications,
-                SettingsPage::Shortcuts,
-                SettingsPage::Advanced,
-                SettingsPage::Help,
+                SettingsAction::EditProfile,
+                SettingsAction::OpenPage(SettingsPage::Privacy),
+                SettingsAction::OpenPage(SettingsPage::Chats),
+                SettingsAction::OpenPage(SettingsPage::Notifications),
+                SettingsAction::OpenShortcutsDialog,
+                SettingsAction::OpenPage(SettingsPage::Advanced),
+                SettingsAction::OpenPage(SettingsPage::Help),
             ]
         );
+        // The dialog ask settles nothing here: the
+        // caller owns the modal, and the standing page
+        // never moves behind it.
+        let mut state = SettingsDeepState::default();
+        assert!(!state.apply(SettingsAction::OpenShortcutsDialog));
+        assert_eq!(state.page, SettingsPage::Root);
     }
 
     #[test]
@@ -8847,7 +8868,6 @@ mod tests {
             SettingsPage::Notifications,
             SettingsPage::Storage,
             SettingsPage::ManageStorage,
-            SettingsPage::Shortcuts,
             SettingsPage::Help,
             SettingsPage::HelpSub(HelpKind::About),
             SettingsPage::HelpSub(HelpKind::Project),
@@ -8964,15 +8984,29 @@ mod tests {
     }
 
     #[test]
-    fn shortcut_table_lists_bound_chords() {
-        assert_eq!(SHORTCUTS.len(), 26);
-        assert!(SHORTCUTS.iter().all(|row| !row.chord.is_empty()));
-        assert_eq!(SHORTCUTS.iter().filter(|row| row.section == ShortcutSection::Calls).count(), 4);
-        // No duplicate chords: one chord, one action.
-        let mut chords: Vec<&str> = SHORTCUTS.iter().map(|row| row.chord).collect();
-        chords.sort_unstable();
-        chords.dedup();
-        assert_eq!(chords.len(), SHORTCUTS.len());
+    fn shortcuts_dialog_geometry_matches_the_egui_dialog() {
+        // The card caps at 880 by 640 inside the window
+        // margins; the 320 point window minimum leaves a
+        // 232 point body in one column.
+        assert_eq!(shortcuts_dialog_size(1440.0, 900.0), (880.0, 640.0));
+        assert_eq!(shortcuts_dialog_size(320.0, 600.0), (288.0, 552.0));
+        assert_eq!(shortcut_column_count(232.0), 1);
+        assert_eq!(shortcut_column_count(719.0), 1);
+        assert_eq!(shortcut_column_count(720.0), 2);
+        assert_eq!(shortcut_column_count(832.0), 2);
+        // Four caps for the mark-as-unread chord, gaps
+        // included, beside a long label in a narrow row.
+        assert_eq!(shortcut_chips_width("Ctrl+Alt+Shift+U"), 42.0 + 35.0 + 49.0 + 21.0 + 12.0);
+        assert!(shortcut_row_stacks(220.0, 180.0, "Ctrl+Alt+Shift+U"));
+        assert!(!shortcut_row_stacks(404.0, 180.0, "Ctrl+Alt+Shift+U"));
+        assert!(!shortcut_row_stacks(220.0, 60.0, "Escape"));
+        // The dialog paints the platform registry whole:
+        // every bound chord stands, the Calls block last.
+        assert_eq!(platform::SHORTCUTS.len(), 26);
+        assert_eq!(
+            platform::SHORTCUTS.iter().filter(|row| row.section == ShortcutSection::Calls).count(),
+            4
+        );
     }
 
     #[test]
