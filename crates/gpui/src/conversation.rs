@@ -405,6 +405,9 @@ pub enum ConversationAction {
     /// Selection bar Delete tapped: arms on the first
     /// tap, deletes for me on the second.
     SelectDelete,
+    /// Blocked strip Unblock tapped: unblock the open
+    /// direct chat, the egui strip's direct toggle.
+    UnblockChat,
 }
 
 /// Callback into the caller entity, a plain function pointer so the
@@ -1423,6 +1426,9 @@ impl<'a> Conversation<'a> {
             .when_some(self.selection, |pane, selection| {
                 pane.child(selection_bar(theme, selection, locale, focused_stop, cx, on_action))
             })
+            .when(blocked_strip_stands(chat), |pane| {
+                pane.child(blocked_strip(theme, locale, cx, on_action))
+            })
             .child(
                 div()
                     .relative()
@@ -1569,6 +1575,73 @@ fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
         }
     }
     layer
+}
+
+/// Whether the blocked strip stands under the header:
+/// a blocked direct chat only, the egui
+/// `draw_blocked_strip` gate. A blocked group or
+/// channel never paints it; their block state speaks
+/// on their own surfaces.
+#[must_use]
+pub fn blocked_strip_stands(chat: &Chat) -> bool {
+    chat.kind == ChatKind::Direct && chat.blocked
+}
+
+/// A blocked direct chat's strip under the header,
+/// with the way back right there, the egui strip
+/// whole: the panel-alt ground, the centred note at
+/// 12 pt in the secondary ink, and the secondary
+/// Unblock pill beside it (the search-rung fill, the
+/// 40 pt pill, the 14 pt medium label). The
+/// conversation stays readable and the history stays
+/// put; the strip just stops it presenting as a
+/// normal conversation.
+fn blocked_strip<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    cx: &mut Context<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let label = i18n::t("common.unblock", locale);
+    div()
+        .flex_none()
+        .px(px(12.0))
+        .py(px(6.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(10.0))
+        .bg(colors.bg_panel_alt.gpui())
+        .child(
+            div()
+                .text_size(px(12.0))
+                .text_color(colors.text_secondary.gpui())
+                .child(i18n::t("conversation.blocked_note", locale)),
+        )
+        .child(
+            a11y::button(label)
+                .apply(
+                    div()
+                        .id("blocked-strip-unblock")
+                        .h(px(40.0))
+                        .flex_none()
+                        .px(px(16.0))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(colors.bg_search.gpui())
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.text_primary.gpui())
+                        .cursor_pointer()
+                        .child(label),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, ConversationAction::UnblockChat, cx);
+                })),
+        )
 }
 
 /// The Select messages bar under the header while the
@@ -5523,6 +5596,25 @@ mod tests {
                 header_actions(&chat),
                 vec![ConversationAction::Search, ConversationAction::More]
             );
+        }
+    }
+
+    #[test]
+    fn blocked_strip_stands_only_on_a_blocked_direct_chat() {
+        let model = DemoModel::demo();
+        let plain = model.chat(ChatId(1)).unwrap();
+        assert_eq!(plain.kind, ChatKind::Direct);
+        assert!(!blocked_strip_stands(plain), "an unblocked direct chat paints no strip");
+        let mut blocked = plain.clone();
+        blocked.blocked = true;
+        assert!(blocked_strip_stands(&blocked));
+        // A blocked group or channel speaks on its own
+        // surface, never through this strip, the egui
+        // gate.
+        for kind in [ChatKind::Group, ChatKind::Channel, ChatKind::Broadcast] {
+            let mut chat = blocked.clone();
+            chat.kind = kind;
+            assert!(!blocked_strip_stands(&chat), "{kind:?} paints no blocked strip");
         }
     }
 

@@ -12577,3 +12577,47 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 41 conversation lane (branch
+  `feat/gpui-conv41`, base `134d914`), auditing the
+  conversation chrome against the egui pane. One real
+  defect settled: a blocked direct chat painted as a
+  normal conversation, because the blocked strip the
+  egui `draw_blocked_strip` paints under the header
+  had no GPUI counterpart, so nothing in the pane
+  named the block or offered the way back (the header
+  menu and settings doors stood, the strip did not).
+  The strip now stands in the egui seat, after the
+  selection bar and above the stream, on a blocked
+  direct chat only: the panel-alt ground, the centred
+  blocked note at 12 pt in the secondary ink, and the
+  secondary Unblock pill beside it. Its Unblock is
+  the egui direct toggle with no confirm, guarded to
+  the open chat the strip names, so a stale click
+  after a switch unblocks nothing else, and a refusal
+  toasts its reason. The composer, history and stream
+  stand as they did, the egui rule. Two tests lock
+  the gate across kinds and the open-chat-only
+  unblock, and the i18n pins move to 3051 checked
+  and 7354 dotted for the note and unblock sites.
+  Gate on the lane box (folk-conv41, nice-newt-02748,
+  rust large aarch64, https clone reset to `134d914`
+  plus the lane patch with sha256
+  282fb2b85dc66ac932782aae97ee2de2a8d954f12aa6984710aba45cf519de27
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 969
+  gpui-app tests passed in the default configuration
+  (968 before, 1 new) and 1009 with `headless-shots`
+  (1007 before, 2 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no standing shot opens a
+  blocked chat. Still UNVERIFIED: the strip painted
+  live in a real window, a live unblock against a
+  real account, the drop overlay hover and the
+  unknown-business safety card the same audit found
+  missing (both need surfaces this lane did not
+  build), native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows
+  and macOS.

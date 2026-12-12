@@ -4949,8 +4949,11 @@ mod tests {
         // history rows and their pages as statically
         // named lookups, the theme page keeps its radios
         // alone, and the wallpaper row lands under
-        // custom theme.
-        assert_eq!(checked, 3049, "statically named lookup keys scanned");
+        // custom theme. 3051 at batch 41: the
+        // conversation lane blocked strip names the
+        // blocked note and the unblock keys the catalog
+        // already carried.
+        assert_eq!(checked, 3051, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17260,7 +17263,10 @@ mod tests {
         // retires the wallpaper, font size, backup and
         // history key literal sites over the anatomy
         // test and the custom theme wallpaper row.
-        assert_eq!(checked, 7352, "key-shaped literal sites scanned");
+        // 7354 at batch 41: the conversation lane
+        // blocked strip note and unblock literal sites
+        // land over keys the catalog already carried.
+        assert_eq!(checked, 7354, "key-shaped literal sites scanned");
     }
 
     #[test]

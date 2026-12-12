@@ -10606,6 +10606,28 @@ impl Shell {
                     "https://faq.whatsapp.com/general/security-and-privacy/end-to-end-encryption",
                 );
             }
+            ConversationAction::UnblockChat => {
+                // The strip's Unblock is the egui direct
+                // toggle, no confirm: the flip is the
+                // feedback and the strip leaves with it.
+                // A click that lands after the chat
+                // switched or unblocked elsewhere answers
+                // nothing, so it can never unblock a chat
+                // the strip never named.
+                if let Some(id) = self.open_chat.filter(|id| {
+                    self.model().chat(*id).is_some_and(conversation::blocked_strip_stands)
+                }) {
+                    match self.backend.set_blocked(id, false) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -32594,6 +32616,41 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "every jump landing washes its bubble: {faces:?}"
+            );
+        });
+    }
+
+    /// The blocked strip's Unblock unblocks the open
+    /// direct chat directly, the egui toggle, and a
+    /// stale click over an unblocked open chat never
+    /// unblocks a different blocked chat.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn blocked_strip_unblock_answers_only_for_the_open_chat() {
+        with_headless_shell(|shell, cx| {
+            let direct: Vec<ChatId> = shell
+                .model()
+                .visible_chats()
+                .iter()
+                .filter(|chat| chat.kind == ChatKind::Direct)
+                .map(|chat| chat.id)
+                .collect();
+            let (open, other) = (direct[0], direct[1]);
+            shell.open_chat = Some(open);
+            shell.backend.set_blocked(other, true).unwrap();
+            shell.drain_backend_events();
+            shell.on_conversation_action(ConversationAction::UnblockChat, cx);
+            assert!(
+                shell.model().chat(other).is_some_and(|chat| chat.blocked),
+                "a stale strip click unblocks no other chat"
+            );
+            shell.backend.set_blocked(open, true).unwrap();
+            shell.drain_backend_events();
+            assert!(shell.model().chat(open).is_some_and(conversation::blocked_strip_stands));
+            shell.on_conversation_action(ConversationAction::UnblockChat, cx);
+            assert!(
+                shell.model().chat(open).is_some_and(|chat| !chat.blocked),
+                "the strip Unblock flips the open chat"
             );
         });
     }
