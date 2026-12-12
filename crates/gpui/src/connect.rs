@@ -4305,6 +4305,39 @@ fn severity_chip_colors(theme: Theme, severity: Severity) -> (Color, Color) {
     }
 }
 
+/// One bug entry's meta line, the egui popup row: a
+/// crash names its crash word, a recorded origin stands
+/// ahead of the sighting window, and a bare entry names
+/// its derived area and likely cause ahead of the
+/// window, so the diagnostics the search haystack and
+/// the report carry also stand on the card.
+fn bug_meta_line(
+    entry: &crate::platform::BugEntry,
+    seen: &str,
+    first_seen: &str,
+    locale: Locale,
+    strings: &ConnectStrings,
+) -> String {
+    if entry.kind == BugKind::Crash {
+        format!("{first_seen} \u{b7} {}", strings.bug_crash)
+    } else if let Some(origin) = &entry.origin {
+        format!(
+            "{} \u{b7} {seen}",
+            core::crash::scrub_for_display(&format!(
+                "{}/{} \u{b7} {}",
+                origin.subsystem, origin.operation, origin.kind
+            ))
+        )
+    } else {
+        format!(
+            "{} \u{b7} {}: {} \u{b7} {seen}",
+            i18n::t(entry.area().locale_key(), locale),
+            i18n::t("bug_center.likely", locale),
+            i18n::t(entry.cause().locale_key(), locale),
+        )
+    }
+}
+
 /// One bug entry card: severity pill, state and count, the
 /// scrubbed message, the meta line, and the row actions.
 /// Expanded, the details and state moves stand under it.
@@ -4352,24 +4385,7 @@ fn bug_entry_row<T: 'static>(
     } else {
         when(entry.first_unix)
     };
-    // A recorded origin stands in the meta line ahead
-    // of the sighting window, the egui origin meta; a
-    // bare entry keeps the window alone and a crash its
-    // crash word.
-    let meta = if entry.kind == BugKind::Crash {
-        format!("{} \u{b7} {}", when(entry.first_unix), strings.bug_crash)
-    } else if let Some(origin) = &entry.origin {
-        format!(
-            "{} \u{b7} {}",
-            core::crash::scrub_for_display(&format!(
-                "{}/{} \u{b7} {}",
-                origin.subsystem, origin.operation, origin.kind
-            )),
-            seen
-        )
-    } else {
-        seen
-    };
+    let meta = bug_meta_line(entry, &seen, &when(entry.first_unix), locale, strings);
     let mut card = div()
         .p(px(theme.spacing.s3))
         .flex()
@@ -4969,6 +4985,58 @@ mod tests {
         assert_eq!(log.visible_indices(IssueFilter::New).len(), 2);
         log.set_state(0, IssueState::Fixed, Some("0.3.0".into()));
         assert_eq!(log.visible_indices(IssueFilter::Fixed), vec![0]);
+    }
+
+    #[test]
+    fn bug_meta_line_names_area_and_likely_cause_like_egui() {
+        // PARITY: the egui popup meta line. A bare entry
+        // names its derived area and likely cause ahead
+        // of the sighting window in the shell locale; an
+        // origin entry keeps its exact origin and a crash
+        // its crash word, neither gaining a derived pair.
+        let mut log = BugLog::new();
+        log.log_error("Could not save the pasted image: disk full", Severity::Medium, 10);
+        log.log_error_detailed(
+            "Export failed.",
+            Severity::Low,
+            20,
+            core::error_report::ErrorOrigin::new(
+                "bug_center",
+                "export_bundle",
+                "write failed",
+                vec!["denied".to_owned()],
+            ),
+            "denied".to_owned(),
+        );
+        let en = ConnectStrings::for_locale(Locale::En);
+        let id = ConnectStrings::for_locale(Locale::Id);
+        let bare = &log.entries()[1];
+        assert_eq!(
+            bug_meta_line(bare, "Today, 10:00", "Today, 10:00", Locale::En, &en),
+            "Media \u{b7} Likely: Storage full or unavailable \u{b7} Today, 10:00"
+        );
+        assert_eq!(
+            bug_meta_line(bare, "Hari ini, 10:00", "Hari ini, 10:00", Locale::Id, &id),
+            "Media \u{b7} Kemungkinan: Penyimpanan penuh atau tidak tersedia \u{b7} Hari ini, 10:00"
+        );
+        let detailed = &log.entries()[0];
+        assert_eq!(
+            bug_meta_line(detailed, "Today, 11:00", "Today, 11:00", Locale::En, &en),
+            "bug_center/export_bundle \u{b7} write failed \u{b7} Today, 11:00"
+        );
+        let mut crashed = BugLog::new();
+        let mut report = core::crash::CrashReport::capture(
+            "0.2.0",
+            "panic in sync".to_owned(),
+            None,
+            String::new(),
+        );
+        report.timestamp_unix = 10;
+        crashed.load_crash_once(Some(report));
+        assert_eq!(
+            bug_meta_line(&crashed.entries()[0], "Today, 09:00", "Today, 09:00", Locale::En, &en),
+            "Today, 09:00 \u{b7} App crash"
+        );
     }
 
     #[test]

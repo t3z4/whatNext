@@ -2409,6 +2409,21 @@ impl BugArea {
             Self::App => "App",
         }
     }
+
+    /// The catalog key for the localized area label, the
+    /// egui `area_key` the popup meta line paints.
+    #[must_use]
+    pub const fn locale_key(self) -> &'static str {
+        match self {
+            Self::Export => "bug_center.area_export",
+            Self::MessageSend => "bug_center.area_send",
+            Self::Media => "bug_center.area_media",
+            Self::Calls => "bug_center.area_calls",
+            Self::Sync => "bug_center.area_sync",
+            Self::Groups => "bug_center.area_groups",
+            Self::App => "bug_center.area_app",
+        }
+    }
 }
 
 /// The likely cause, derived from the error message text
@@ -2425,6 +2440,24 @@ pub enum LikelyCause {
     RateLimited,
     Send,
     Unknown,
+}
+
+impl LikelyCause {
+    /// The catalog key for the localized cause label, the
+    /// egui `cause_key` the popup meta line paints.
+    #[must_use]
+    pub const fn locale_key(self) -> &'static str {
+        match self {
+            Self::Storage => "bug_center.cause_storage",
+            Self::Network => "bug_center.cause_network",
+            Self::Timeout => "bug_center.cause_timeout",
+            Self::Permission => "bug_center.cause_permission",
+            Self::Missing => "bug_center.cause_missing",
+            Self::RateLimited => "bug_center.cause_rate_limited",
+            Self::Send => "bug_center.cause_send",
+            Self::Unknown => "bug_center.cause_unknown",
+        }
+    }
 }
 
 /// Where an issue stands in its life.
@@ -3291,6 +3324,106 @@ pub fn derive_error_severity(message: &str) -> Severity {
         Severity::Medium
     } else {
         Severity::Low
+    }
+}
+
+/// The catch-up sync state behind a bug report's session
+/// summary, the egui live session's `syncing` and
+/// `synced_once` pair: a (re)connect arms an episode only
+/// until the first completion latches (a completion can
+/// land before the connect that nominally opens the
+/// episode, and re-arming then would hold it open), a
+/// progress or interrupted report opens or holds the
+/// episode, and only a real completion latches synced.
+/// An interrupted drain never latches, and a long quiet
+/// past the last sync activity ends the episode without
+/// latching, the egui quiet-window fallback. The summary
+/// reads the pair exactly as the egui
+/// `error_session_summary` does, so a report filed right
+/// after linking reads syncing, never a guessed synced,
+/// and one filed after a drop keeps the synced latch the
+/// session earned.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BugSyncTracker {
+    syncing: bool,
+    synced_once: bool,
+    last_activity: Option<std::time::Instant>,
+}
+
+impl BugSyncTracker {
+    /// A link came up: arm the catch-up episode unless a
+    /// completion already latched this session.
+    pub fn on_connected(&mut self, now: std::time::Instant) {
+        if !self.synced_once {
+            self.syncing = true;
+            self.last_activity = Some(now);
+        }
+    }
+
+    /// Sync progress landed: the episode stands open and
+    /// its quiet window restamps.
+    pub fn on_sync_progress(&mut self, now: std::time::Instant) {
+        self.syncing = true;
+        self.last_activity = Some(now);
+    }
+
+    /// The drain was interrupted: the episode stays open
+    /// and synced is never latched by an interruption.
+    pub fn on_sync_interrupted(&mut self, now: std::time::Instant) {
+        self.syncing = true;
+        self.last_activity = Some(now);
+    }
+
+    /// App-state arrivals hold a running episode open,
+    /// the egui `stamp_sync_activity`; they never open
+    /// one of their own.
+    pub fn stamp_activity(&mut self, now: std::time::Instant) {
+        if self.syncing {
+            self.last_activity = Some(now);
+        }
+    }
+
+    /// The catch-up finished: the one latch of synced.
+    pub fn on_sync_completed(&mut self) {
+        self.syncing = false;
+        self.synced_once = true;
+        self.last_activity = None;
+    }
+
+    /// The session ended (logout, account switch, demo
+    /// entry): the next session earns its own first sync,
+    /// so no latch leaks across accounts.
+    pub fn on_session_ended(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The fixed-vocabulary session summary a report
+    /// carries, the egui `error_session_summary`: demo
+    /// stands alone; a live session names whether it
+    /// stands linked and where sync stands, syncing
+    /// ahead of the synced latch, with the quiet-window
+    /// fallback ending a stale episode without latching.
+    #[must_use]
+    pub fn summary(
+        &self,
+        demo: bool,
+        linked: bool,
+        now: std::time::Instant,
+    ) -> core::error_report::SessionSummary {
+        if demo {
+            return core::error_report::SessionSummary::demo();
+        }
+        let quiet = self
+            .last_activity
+            .is_some_and(|last| now.duration_since(last) > std::time::Duration::from_secs(180));
+        let sync = if self.syncing && !quiet {
+            "syncing"
+        } else if self.synced_once {
+            "synced"
+        } else {
+            "not synced"
+        };
+        core::error_report::SessionSummary::new("live", linked, sync)
     }
 }
 
@@ -4969,6 +5102,86 @@ mod tests {
         // The kind word is not in the egui haystack: an
         // entry whose message lacks it does not match.
         assert!(log.visible_indices_matching(IssueFilter::All, "error").is_empty());
+    }
+
+    #[test]
+    fn bug_session_summary_sync_state_matches_egui() {
+        // PARITY: the session summary a bug report
+        // carries, the egui `error_session_summary` over
+        // its syncing and synced_once pair. Linking alone
+        // never reads synced, a drop keeps the latch the
+        // session earned, and an interruption or a long
+        // quiet never latches.
+        let t0 = std::time::Instant::now();
+        let at = |secs: u64| t0 + std::time::Duration::from_secs(secs);
+        let words = |tracker: &BugSyncTracker, demo: bool, linked: bool, secs: u64| {
+            let summary = tracker.summary(demo, linked, at(secs));
+            (summary.mode, summary.connected, summary.sync_state)
+        };
+        let mut tracker = BugSyncTracker::default();
+        // Demo stands alone whatever the tracker holds,
+        // and a live shell with no session yet is not
+        // connected and not synced.
+        assert_eq!(
+            words(&tracker, true, true, 0),
+            ("demo".to_owned(), false, "not applicable".to_owned())
+        );
+        assert_eq!(
+            words(&tracker, false, false, 0),
+            ("live".to_owned(), false, "not synced".to_owned())
+        );
+        // The link came up and the catch-up is running:
+        // connected, syncing, never a guessed synced.
+        tracker.on_connected(t0);
+        assert_eq!(
+            words(&tracker, false, true, 1),
+            ("live".to_owned(), true, "syncing".to_owned())
+        );
+        // Progress restamps the quiet window; past it the
+        // episode ends without latching synced.
+        tracker.on_sync_progress(at(100));
+        assert_eq!(words(&tracker, false, true, 279).2, "syncing");
+        assert_eq!(words(&tracker, false, true, 281).2, "not synced");
+        // An interrupted drain holds the episode open and
+        // still latches nothing, linked or dropped.
+        tracker.on_sync_interrupted(at(300));
+        assert_eq!(
+            words(&tracker, false, false, 301),
+            ("live".to_owned(), false, "syncing".to_owned())
+        );
+        // Only the real completion latches synced, and
+        // the latch survives a drop.
+        tracker.on_sync_completed();
+        assert_eq!(
+            words(&tracker, false, true, 302),
+            ("live".to_owned(), true, "synced".to_owned())
+        );
+        assert_eq!(
+            words(&tracker, false, false, 303),
+            ("live".to_owned(), false, "synced".to_owned())
+        );
+        // A reconnect after the latch does not re-arm the
+        // episode; a later progress report opens a fresh
+        // one that reads syncing ahead of the latch.
+        tracker.on_connected(at(400));
+        assert_eq!(words(&tracker, false, true, 401).2, "synced");
+        tracker.on_sync_progress(at(402));
+        assert_eq!(words(&tracker, false, true, 403).2, "syncing");
+        // App-state activity holds that episode open past
+        // the first stamp, then the quiet fallback ends
+        // it back at the earned latch.
+        tracker.stamp_activity(at(500));
+        assert_eq!(words(&tracker, false, true, 650).2, "syncing");
+        assert_eq!(words(&tracker, false, true, 681).2, "synced");
+        // The session ending clears the latch whole: the
+        // next account earns its own first sync. A
+        // completion landing before its connect latches
+        // without the connect re-arming the episode.
+        tracker.on_session_ended();
+        assert_eq!(words(&tracker, false, false, 700).2, "not synced");
+        tracker.on_sync_completed();
+        tracker.on_connected(at(701));
+        assert_eq!(words(&tracker, false, true, 702).2, "synced");
     }
 
     #[test]

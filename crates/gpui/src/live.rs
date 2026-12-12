@@ -5590,7 +5590,14 @@ impl LiveBackend {
             WireEvent::SenderNamed { sender_jid, name } => {
                 self.learn_name(&sender_jid, &name);
             }
+            WireEvent::SyncProgress { .. } => {
+                self.pending.push(PortEvent::SyncProgress);
+            }
+            WireEvent::SyncInterrupted => {
+                self.pending.push(PortEvent::SyncInterrupted);
+            }
             WireEvent::SyncCompleted => {
+                self.pending.push(PortEvent::SyncCompleted);
                 self.note_sync_completed();
                 // The seeded tails stand filed now, so a
                 // roster row that landed before its

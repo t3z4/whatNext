@@ -193,6 +193,19 @@ pub enum BackendEvent {
     /// serving the last snapshot, sends will fail as
     /// unavailable until it returns.
     Disconnected,
+    /// Catch-up sync is running (the wire `SyncProgress`):
+    /// the bug center's session summary reads syncing
+    /// while the episode stands, the egui sync state. No
+    /// surface paints a sync row for it.
+    SyncProgress,
+    /// The catch-up sync finished (the wire
+    /// `SyncCompleted`): the one latch of synced in the
+    /// session summary.
+    SyncCompleted,
+    /// The offline drain was interrupted (the wire
+    /// `SyncInterrupted`): the episode stays open and
+    /// synced never latches from it.
+    SyncInterrupted,
     /// The session ended logged out, by this shell's
     /// confirmed log out or from the phone: the device
     /// is unlinked and pairing starts over.

@@ -2951,6 +2951,10 @@ pub struct Shell {
     /// egui classification.
     update_system_package: bool,
     bug_open: bool,
+    /// The catch-up sync state behind a bug report's
+    /// session summary, the egui syncing and synced_once
+    /// pair fed by the sync events.
+    bug_sync: platform::BugSyncTracker,
     bug_filter: IssueFilter,
     bug_query: String,
     bug_expanded: Option<usize>,
@@ -3444,6 +3448,7 @@ impl Shell {
                 core::update::InstallKind::SystemPackage
             ),
             bug_open: false,
+            bug_sync: platform::BugSyncTracker::default(),
             bug_filter: IssueFilter::default(),
             bug_query: String::new(),
             bug_expanded: None,
@@ -4195,6 +4200,7 @@ impl Shell {
         self.camera_timer = None;
         self.forward_state = media::ForwardState::default();
         self.connection = ConnectionState::Offline;
+        self.bug_sync.on_session_ended();
         self.banner_dismissed = false;
         self.phone_form = phone_form_seed();
         self.pair_code_at = None;
@@ -4343,6 +4349,7 @@ impl Shell {
             match event {
                 BackendEvent::Connected => {
                     self.connection = ConnectionState::Online;
+                    self.bug_sync.on_connected(Instant::now());
                     self.banner_dismissed = false;
                     self.start_error = None;
                     let _ = self.close_crash_dialog();
@@ -4390,7 +4397,17 @@ impl Shell {
                     // state the new link never received.
                     self.typing_sent_for = None;
                 }
+                BackendEvent::SyncProgress => {
+                    self.bug_sync.on_sync_progress(Instant::now());
+                }
+                BackendEvent::SyncInterrupted => {
+                    self.bug_sync.on_sync_interrupted(Instant::now());
+                }
+                BackendEvent::SyncCompleted => {
+                    self.bug_sync.on_sync_completed();
+                }
                 BackendEvent::LoggedOut => {
+                    self.bug_sync.on_session_ended();
                     // The session ended for good, by the
                     // confirmed log out or from the phone:
                     // forwarded links for the old account
@@ -5246,8 +5263,13 @@ impl Shell {
                     self.status_downloads.remove(&status_id);
                     self.queue_error_notice(message);
                 }
-                BackendEvent::MessageStarChanged { chat_id, .. }
-                | BackendEvent::MessageReactionChanged { chat_id, .. } => {
+                BackendEvent::MessageStarChanged { chat_id, .. } => {
+                    // App-state arrivals hold a running
+                    // catch-up open, the egui stamp.
+                    self.bug_sync.stamp_activity(Instant::now());
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                }
+                BackendEvent::MessageReactionChanged { chat_id, .. } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
                 }
                 // A status post this shell made landed:
@@ -20763,25 +20785,20 @@ impl Shell {
 
     /// The fixed-vocabulary session summary an error
     /// report carries, the egui `error_session_summary`:
-    /// demo stands alone, a live shell names whether it
-    /// stands connected and where sync stands. Online is
-    /// this shell's linked-and-caught-up state and a
-    /// sync episode stands linked while it runs; every
-    /// other connection state is not connected and not
-    /// synced, never a guessed sync.
+    /// demo stands alone; a live shell names whether it
+    /// stands linked (online, the egui Linked status)
+    /// and where catch-up sync stands in the tracker
+    /// the sync events feed, so linking alone never
+    /// reads synced and a drop keeps the earned latch.
     fn bug_session_summary(&self) -> core::error_report::SessionSummary {
-        match self.mode {
-            ShellMode::Demo => core::error_report::SessionSummary::demo(),
-            ShellMode::Live => match self.connection {
-                ConnectionState::Online => {
-                    core::error_report::SessionSummary::new("live", true, "synced")
-                }
-                ConnectionState::Syncing { .. } => {
-                    core::error_report::SessionSummary::new("live", true, "syncing")
-                }
-                _ => core::error_report::SessionSummary::new("live", false, "not synced"),
-            },
-        }
+        self.bug_sync.summary(
+            self.mode == ShellMode::Demo,
+            matches!(
+                self.connection,
+                ConnectionState::Online | ConnectionState::Syncing { .. }
+            ),
+            Instant::now(),
+        )
     }
 
     /// One entry's full report text, shared by its
