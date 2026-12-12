@@ -11165,3 +11165,67 @@ report at `missing_tiles=0` in both. A fourth fix
   paint and frame time, the spinner turn and tooltip
   grace live in a real window, live QR pairing,
   Windows and macOS.
+- Batch 35 integration (the six lanes above plus the
+  chat list lane, branch `feat/gpui-chatlist35` at
+  `dcf60ca`, which carries no lane entry of its own:
+  the mute duration dialog and archive undo doors
+  stand whole, archive and unarchive toasts name
+  their count through the new plural catalog rows,
+  the unblock confirm reads through its title and
+  body rows, and the header mute, pin, archive and
+  report doors settle through the same row paths;
+  its lane gate passed 951 tests with
+  `headless-shots`). The lanes merged one by one in
+  bug bundle, chat list, labels, conversation,
+  media and shell order, the PARITY entries unioned
+  in that order. The seam review named two real
+  defects, both settled in the merge resolutions.
+  The chat list row menu spoke every refusal as an
+  info toast, so a genuine row failure lost the
+  error voice and its bug center entry the bug
+  bundle lane had just wired; only the pin limit
+  keeps the info voice in the shell locale, the
+  shortcut door's shape, and every other row
+  failure raises the error toast again. The status
+  save dispatch kept the info voice in the media
+  lane's restructured settle, undoing the bug
+  bundle lane's error voice for the same door; a
+  refused dispatch now raises the error toast and
+  records its entry, while an unavailable status
+  still speaks as info. The other seams stand
+  clean: the busy spinner anchors on the toast
+  creation stamp beside the error recording, which
+  info and busy toasts skip; the contact card and
+  document card kinds stand apart in the row
+  paint; the labels archive load and the bug issue
+  store touch separate files; the lists create
+  page and the mute dialog share no overlay state.
+  One formatting fix stands apart: the business
+  validation match takes the rustfmt shape the
+  labels lane gate had not caught. The i18n pins
+  settle at 2998 checked and 7041 dotted, 1720
+  central keys and 475 GPUI-only, the sum of the
+  lane deltas over the batch 34 pins. Gate once on the
+  integration box (folk-integration35,
+  darling-slug-98862, rust large aarch64, https
+  clone reset to the remote `gpui` head `98d2ff8`
+  plus the integration patch, patch sha256
+  83006793742e56990a495e74ddcf0ba054dfe5e7c80e6765f42d911c5383de27
+  identical local and box, system link libraries,
+  cmake and libdbus installed on the box, paused
+  after; the first run failed on the missing
+  libdbus headers and the business formatting
+  above, the rerun on the same box stands): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 923 gpui-app tests passed in
+  the default configuration and 959 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). The capture run painted 314 shots, every
+  report line at `missing_tiles=0`.
+  Still UNVERIFIED: everything the lane entries
+  above name, none of it re-proven by this gate,
+  which proves the seams only; native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.
