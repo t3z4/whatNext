@@ -11801,3 +11801,28 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, a live status
   post and reply, channel media against a real
   account, Windows and macOS.
+- Batch 37 shell lane (branch `feat/gpui-shell37` over
+  the batch 36 head `ed15310`): the calls page, the
+  communities page and the channels drill audited
+  against the egui panels. Calls stood at parity,
+  including the wall-grid day labels at offset zero.
+  One real defect settled: a channel row and a
+  community header painted the default form forever
+  because the shell passed no photo, while the egui
+  `channel_row_photo` and `community_row_photos` read
+  the linked roster chat picture (the channel chat,
+  the announcement chat). The shell now resolves that
+  picture through one helper, with a test pinning the
+  linked, unlinked, missing and unlanded cases. Gate
+  on the lane box (folk-shell36,
+  flexible-leopard-62704, rust large aarch64, https
+  clone reset to `ed15310` plus the lane patch with
+  sha256
+  f97770c317ce81c9997a8233bbe466a3adb71f56cc3627d8b16cc1753ae071fc
+  identical local and box, paused after): fmt
+  `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 932
+  gpui-app tests passed (0 failed, 2 ignored doc
+  tests). Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
