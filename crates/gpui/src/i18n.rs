@@ -4890,8 +4890,11 @@ mod tests {
         // button label, and the shell lane lock gate
         // names its catalog rows at the title, prompt,
         // error, action and field sites over keys the
-        // catalog already carried.
-        assert_eq!(checked, 3122, "statically named lookup keys scanned");
+        // catalog already carried. 3125 at batch 37: the
+        // labels lane catalog item editor names its two
+        // new validation keys and the catalog edit
+        // unavailable line through the catalog.
+        assert_eq!(checked, 3125, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17173,8 +17176,11 @@ mod tests {
         // lookup sites, the order card business.order
         // sites, and the shell lane lock gate lookup
         // sites and their test literals over keys the
-        // catalog already carried.
-        assert_eq!(checked, 7371, "key-shaped literal sites scanned");
+        // catalog already carried. 7385 at batch 37: the
+        // labels lane two new validation keys with their
+        // catalog rows, lookup and test sites, and the
+        // catalog edit unavailable lookup site.
+        assert_eq!(checked, 7385, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17812,6 +17818,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x3679_b365_58f8_f8ec, "a table value changed; see the test note");
+        assert_eq!(hash, 0x35cc_7080_e1c2_65f0, "a table value changed; see the test note");
     }
 }
