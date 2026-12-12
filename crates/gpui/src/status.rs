@@ -2511,6 +2511,50 @@ fn menu_row<T: 'static>(
     node.apply(row)
 }
 
+/// The create menu both doors open: the panel header's
+/// outline plus and the portrait Add status card, the
+/// egui shell's shared menu anchored to either. Photos
+/// and videos hands the pick to the caller; Text opens
+/// the composer here.
+fn create_menu<T: 'static>(
+    props: &StatusProps<'_>,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    menu_surface(
+        theme,
+        props.locale,
+        "status-create-menu",
+        vec![
+            menu_row(
+                theme,
+                "status-create-media",
+                None,
+                s("updates.menu_photos_videos", props.locale).to_owned(),
+                false,
+                StatusAction::CreateMedia,
+                cx,
+                on_action,
+            )
+            .into_any_element(),
+            menu_row(
+                theme,
+                "status-create-text",
+                None,
+                s("updates.menu_text", props.locale).to_owned(),
+                false,
+                StatusAction::CreateText,
+                cx,
+                on_action,
+            )
+            .into_any_element(),
+        ],
+        cx,
+        on_action,
+    )
+}
+
 /// A search pill: glyph, query or placeholder, clear
 /// control while a query stands. Editing is the caller's
 /// text field; the pill asks for focus.
@@ -2645,39 +2689,13 @@ pub fn render<T: 'static>(
         root = root.child(body);
     }
     if props.state.create_menu_open {
-        root = root.child(div().absolute().top(px(56.0)).right(px(theme.spacing.s4)).child(
-            menu_surface(
-                theme,
-                props.locale,
-                "status-create-menu",
-                vec![
-                        menu_row(
-                            theme,
-                            "status-create-media",
-                            None,
-                            s("updates.menu_photos_videos", props.locale).to_owned(),
-                            false,
-                            StatusAction::CreateMedia,
-                            cx,
-                            on_action,
-                        )
-                        .into_any_element(),
-                        menu_row(
-                            theme,
-                            "status-create-text",
-                            None,
-                            s("updates.menu_text", props.locale).to_owned(),
-                            false,
-                            StatusAction::CreateText,
-                            cx,
-                            on_action,
-                        )
-                        .into_any_element(),
-                    ],
-                cx,
-                on_action,
-            ),
-        ));
+        root = root.child(
+            div()
+                .absolute()
+                .top(px(56.0))
+                .right(px(theme.spacing.s4))
+                .child(create_menu(props, cx, on_action)),
+        );
     }
     if props.state.kebab_open {
         root = root.child(div().absolute().top(px(56.0)).right(px(theme.spacing.s4)).child(
@@ -3962,6 +3980,7 @@ pub fn render_portrait<T: 'static>(
         cards = cards.child(author_card(props, row, index, cx, on_action));
     }
     let mut section = div()
+        .relative()
         .w_full()
         .flex()
         .flex_col()
@@ -3993,6 +4012,19 @@ pub fn render_portrait<T: 'static>(
                 .text_color(colors.text_secondary.gpui())
                 .child(s("updates.empty", props.locale).to_owned()),
         });
+    }
+    // The Add status card's create menu, anchored over
+    // the cards at the section's left edge: portrait has
+    // no panel header to carry it, so the section paints
+    // the same menu the header plus opens.
+    if props.state.create_menu_open {
+        section = section.child(
+            div()
+                .absolute()
+                .top(px(52.0))
+                .left(px(theme.spacing.s4))
+                .child(create_menu(props, cx, on_action)),
+        );
     }
     section
 }
@@ -4195,8 +4227,8 @@ fn my_status_card<T: 'static>(
 
 /// The Add status card: my avatar with the add badge on
 /// the panel step, the Add status label at the bottom.
-/// Opens the shared create menu's text path through the
-/// badge rule; the media path rides the header plus.
+/// Opens the shared create menu the portrait section
+/// paints over the cards, the egui card's own menu.
 fn add_status_card<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -6196,6 +6228,33 @@ mod tests {
         assert!(state.apply(&StatusAction::CloseViewer, Locale::En));
         assert!(state.apply(&StatusAction::MyStatusBadge, Locale::En));
         assert!(state.composer.is_some());
+    }
+
+    #[test]
+    fn portrait_add_card_create_menu_picks_settle() {
+        // The portrait Add status card toggles the same
+        // create menu the panel header plus opens, and
+        // the portrait section paints it while it stands
+        // open. Each pick closes it: media hands the file
+        // pick to the caller, text opens the composer.
+        let mut state = StatusState::new();
+        assert!(state.apply(&StatusAction::ToggleCreateMenu, Locale::En));
+        assert!(state.create_menu_open);
+        assert!(!state.apply(&StatusAction::CreateMedia, Locale::En));
+        assert!(!state.create_menu_open);
+        assert!(state.composer.is_none());
+        assert!(state.apply(&StatusAction::ToggleCreateMenu, Locale::En));
+        assert!(state.create_menu_open);
+        assert!(state.apply(&StatusAction::CreateText, Locale::En));
+        assert!(!state.create_menu_open);
+        assert!(state.composer.is_some());
+        // Toggling the card again dismisses an open menu
+        // without opening anything behind it.
+        state.close_composer();
+        assert!(state.apply(&StatusAction::ToggleCreateMenu, Locale::En));
+        assert!(state.apply(&StatusAction::ToggleCreateMenu, Locale::En));
+        assert!(!state.create_menu_open);
+        assert!(state.composer.is_none());
     }
 
     #[test]
