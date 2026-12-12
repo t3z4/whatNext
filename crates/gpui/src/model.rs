@@ -90,6 +90,19 @@ pub struct Chat {
     pub kind: ChatKind,
     /// Presence line for direct chats, member summary for groups.
     pub subtitle: String,
+    /// Last-message preview text as the roster row states
+    /// it, the egui core `Chat.preview`: the row paints it
+    /// when no cached message stands behind the chat yet,
+    /// and the chat-list search matches it. Empty when the
+    /// roster states none; a cached last message paints
+    /// and matches through its own preview instead.
+    pub preview: String,
+    /// Who sent the preview message (groups), as the
+    /// roster row states it, the egui core
+    /// `Chat.preview_sender`: the row prefixes it on a
+    /// group preview line and the chat-list search
+    /// matches it. `None` for an own or unnamed preview.
+    pub preview_sender: Option<String>,
     /// Someone is typing in this chat right now, from the
     /// live typing event. Its own fact, never folded into
     /// `subtitle`: the chat row and the conversation header
@@ -179,6 +192,8 @@ impl Chat {
             name: name.to_owned(),
             kind,
             subtitle: subtitle.to_owned(),
+            preview: String::new(),
+            preview_sender: None,
             typing: false,
             about: None,
             avatar_seed: ((id.wrapping_mul(53)) % 251) as u8,
@@ -1000,6 +1015,51 @@ impl ChatFilter {
             Self::Archived => chat.archived,
         }
     }
+
+    /// Whether a chat stands in this filter's list under
+    /// a chat-list search: [`ChatFilter::matches`], plus
+    /// the WA Web rule the egui `filter_chats` carries. A
+    /// typed query on the plain (All) list also matches
+    /// an archived chat, because the Archived panel
+    /// carries no search control and the plain search is
+    /// the one path that finds an archived chat by
+    /// title; the unsearched list still hides it and a
+    /// kind-filtered search still does. Locked chats
+    /// and channels never surface here: locked chats
+    /// live behind the lock code, and channels live
+    /// under their own preset.
+    #[must_use]
+    pub(crate) fn matches_search(self, chat: &Chat, searching: bool) -> bool {
+        self.matches(chat)
+            || (self == Self::All
+                && searching
+                && chat.archived
+                && !chat.locked
+                && !chat.is_channel())
+    }
+}
+
+/// The words of one chat-list search query, lowercased:
+/// the egui `filter_chats` token rule, a multi-word
+/// query matching word by word in any order, each word
+/// against any searchable field, so "johnson mike" and
+/// a name plus a word from the preview both find the
+/// chat the way the native search does.
+#[must_use]
+pub(crate) fn search_tokens(query: &str) -> Vec<String> {
+    query.split_whitespace().map(str::to_lowercase).collect()
+}
+
+/// Whether every search token stands in at least one
+/// of `fields`, case-insensitively: the token half of
+/// the egui `filter_chats` rule over the fields a
+/// caller can state honestly (title, preview, preview
+/// sender, message bodies). An empty token set matches
+/// everything, the resting list.
+#[must_use]
+pub(crate) fn tokens_match_fields(tokens: &[String], fields: &[String]) -> bool {
+    let folded: Vec<String> = fields.iter().map(|field| field.to_lowercase()).collect();
+    tokens.iter().all(|token| folded.iter().any(|field| field.contains(token.as_str())))
 }
 
 // ---------------------------------------------------------------------------
@@ -2510,14 +2570,18 @@ impl DemoModel {
 
     /// Chats passing the active filter and search query, pinned first and
     /// then by most recent activity. Ties break by name, then id, so the
-    /// order is stable across runs.
+    /// order is stable across runs. A typed query on the
+    /// plain list also surfaces an archived chat, the
+    /// egui `filter_chats` rule in
+    /// [`ChatFilter::matches_search`]; the label filter
+    /// still narrows over it, the egui order.
     #[must_use]
     pub fn visible_chats(&self) -> Vec<&Chat> {
-        let query = self.search_query.to_lowercase();
+        let tokens = search_tokens(&self.search_query);
         let mut visible: Vec<&Chat> = self
             .chats
             .iter()
-            .filter(|chat| self.filter.matches(chat))
+            .filter(|chat| self.filter.matches_search(chat, !tokens.is_empty()))
             .filter(|chat| match self.label_filter_label() {
                 Some(label) => label.chat_ids.contains(&chat.id),
                 // No label filter, or its label was deleted
@@ -2525,7 +2589,7 @@ impl DemoModel {
                 // until the caller clears the stale id.
                 None => true,
             })
-            .filter(|chat| query.is_empty() || self.chat_matches(chat, &query))
+            .filter(|chat| tokens.is_empty() || self.chat_matches_search(chat, &tokens))
             .collect();
         visible.sort_by(|a, b| {
             b.pinned
@@ -2537,13 +2601,54 @@ impl DemoModel {
         visible
     }
 
-    fn chat_matches(&self, chat: &Chat, query_lowercase: &str) -> bool {
-        chat.name.to_lowercase().contains(query_lowercase)
-            || self
-                .messages
+    /// Whether one chat answers a tokenised chat-list
+    /// search: every token stands in the title, the
+    /// roster preview or its sender, the cached last
+    /// message's preview (both catalog locales, so the
+    /// painted media word finds its row in either) or
+    /// its sender, or a message body, the egui
+    /// `filter_chats` fields over this model's facts.
+    /// A deleted message and a view-once caption are
+    /// sealed content and never match, the egui
+    /// `visible_text` rule; the raw body stands for
+    /// every other kind, the mention rule search
+    /// already reads by.
+    pub(crate) fn chat_matches_search(&self, chat: &Chat, tokens: &[String]) -> bool {
+        let last = self.last_message(chat.id);
+        // The roster preview stands as a search field
+        // only while it can still name the newest
+        // activity: no cached message behind it, the
+        // cached last message's own preview, or an
+        // activity past the cache (history not filled
+        // yet). A preview an edit, revoke or delete
+        // left behind matches nothing, so sealed or
+        // gone text never surfaces a row.
+        let preview_stands = last.is_none_or(|message| {
+            chat.preview == message.preview() || chat.last_activity > message.sent_at
+        });
+        let mut fields = vec![chat.name.clone()];
+        if preview_stands {
+            fields.push(chat.preview.clone());
+            if let Some(sender) = &chat.preview_sender {
+                fields.push(sender.clone());
+            }
+        }
+        if let Some(last) = last {
+            fields.push(last.preview());
+            fields.push(last.preview_in(crate::i18n::Locale::Id));
+            if let Sender::Other(sender) = &last.sender {
+                fields.push(sender.clone());
+            }
+        }
+        fields.extend(
+            self.messages
                 .iter()
-                .filter(|message| message.chat_id == chat.id)
-                .any(|message| message.body.to_lowercase().contains(query_lowercase))
+                .filter(|message| {
+                    message.chat_id == chat.id && !message.deleted && !message.view_once
+                })
+                .map(|message| message.body.clone()),
+        );
+        tokens_match_fields(tokens, &fields)
     }
 
     /// Messages matching `query` across every chat, oldest first.
@@ -2893,12 +2998,19 @@ impl DemoModel {
         message.status = MessageStatus::Sent;
         message.view_once = view_once;
         message.media_bytes = if view_once { None } else { media_bytes };
+        // The roster preview follows the sent message,
+        // sealed-safe through its own preview, and an
+        // own preview names no sender, the egui send
+        // settlement.
+        let preview = message.preview();
         self.messages.push(message);
         self.drafts.remove(&chat_id);
         if let Some(chat) = self.chat_mut(chat_id) {
             chat.last_activity = sent_at;
             chat.set_unread_count(0);
             chat.archived = false;
+            chat.preview = preview;
+            chat.preview_sender = None;
         }
         Some(id)
     }
@@ -3017,10 +3129,13 @@ impl DemoModel {
         if is_open {
             message.status = MessageStatus::Read;
         }
+        let preview = message.preview();
         self.messages.push(message);
         let keep_archived = self.settings.keep_chats_archived;
         if let Some(chat) = self.chat_mut(chat_id) {
             chat.last_activity = sent_at;
+            chat.preview = preview;
+            chat.preview_sender = Some(sender.to_owned());
             if !is_open {
                 chat.unread_count = chat.unread_count.saturating_add(1);
             }
@@ -3310,9 +3425,31 @@ impl DemoModel {
         };
         let chat_id = self.messages[position].chat_id;
         self.messages.remove(position);
-        if let Some(last) = self.last_message(chat_id).map(|m| m.sent_at) {
-            if let Some(chat) = self.chat_mut(chat_id) {
-                chat.last_activity = last;
+        // Activity and the roster preview recompute
+        // from what remains, so neither points at the
+        // deleted ghost; nothing remaining clears the
+        // preview whole.
+        let last = self.last_message(chat_id).map(|message| {
+            (
+                message.sent_at,
+                message.preview(),
+                match &message.sender {
+                    Sender::Other(sender) => Some(sender.clone()),
+                    Sender::Me => None,
+                },
+            )
+        });
+        if let Some(chat) = self.chat_mut(chat_id) {
+            match last {
+                Some((sent_at, preview, sender)) => {
+                    chat.last_activity = sent_at;
+                    chat.preview = preview;
+                    chat.preview_sender = sender;
+                }
+                None => {
+                    chat.preview.clear();
+                    chat.preview_sender = None;
+                }
             }
         }
         true
@@ -3327,6 +3464,13 @@ impl DemoModel {
             return false;
         }
         self.messages.retain(|m| m.chat_id != id || (keep_starred && m.starred));
+        // The roster preview leaves with the cleared
+        // messages, the egui demo clear settlement,
+        // even when a starred survivor stays.
+        if let Some(chat) = self.chat_mut(id) {
+            chat.preview.clear();
+            chat.preview_sender = None;
+        }
         true
     }
 
@@ -4255,6 +4399,51 @@ mod tests {
         assert!(model.visible_chats().is_empty());
         model.clear_search();
         assert_eq!(visible_ids(&model).len(), 7);
+    }
+
+    #[test]
+    fn plain_search_surfaces_archived_and_matches_word_by_word() {
+        // The egui `filter_chats` rule whole: a typed
+        // query on the plain list finds the archived
+        // chat by title (the Archived panel carries no
+        // search control), word by word in any order
+        // across title, preview and preview sender,
+        // while the unsearched list and a kind-filtered
+        // search still hide it, and a locked or channel
+        // row never surfaces here.
+        let mut model = DemoModel::demo();
+        model.set_search_query("saputra dimas");
+        assert_eq!(visible_ids(&model), vec![6], "archived title, reversed words");
+        model.set_search_query("dimas studio");
+        assert_eq!(visible_ids(&model), vec![6], "title plus preview word");
+        model.set_filter(ChatFilter::Unread);
+        model.set_search_query("dimas");
+        assert!(model.visible_chats().is_empty(), "a kind-filtered search hides archived");
+        model.set_filter(ChatFilter::All);
+        assert!(model.set_locked(ChatId(6), true));
+        assert!(model.visible_chats().is_empty(), "locked stays behind the folder");
+        assert!(model.set_locked(ChatId(6), false));
+        assert_eq!(visible_ids(&model), vec![6]);
+        model.clear_search();
+        assert!(!visible_ids(&model).contains(&6), "unsearched All hides archived");
+        // The preview sender is a search field: the
+        // group preview names Citra, and a name plus a
+        // preview word narrows to the one row.
+        model.set_search_query("citra virtual");
+        assert_eq!(visible_ids(&model), vec![2]);
+        model.set_search_query("citra slicing");
+        assert_eq!(visible_ids(&model), vec![2], "sender plus title word");
+        // Sealed content never matches: a deleted or
+        // view-once body is not a search field.
+        let mut sealed = DemoModel::demo();
+        let photo = sealed.messages.iter_mut().find(|m| m.id == MessageId(4)).unwrap();
+        photo.view_once = true;
+        sealed.set_search_query("hero slice");
+        assert!(sealed.visible_chats().is_empty(), "view-once caption stays sealed");
+        let reply = sealed.messages.iter_mut().find(|m| m.id == MessageId(5)).unwrap();
+        reply.deleted = true;
+        sealed.set_search_query("spike flag");
+        assert!(sealed.visible_chats().is_empty(), "deleted body never matches");
     }
 
     #[test]

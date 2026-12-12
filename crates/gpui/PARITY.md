@@ -13960,3 +13960,77 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 45 chat list lane (branch
+  `feat/gpui-chatlist45` over batch 44 `9147cbf`),
+  the chat list search audited against the egui
+  `filter_chats` rule. The matcher was one
+  whole-phrase substring over the title and message
+  bodies in all three seats (the painted model, the
+  demo port and the live port), so an archived chat
+  could not be found from the plain list at all,
+  even though the Archived panel carries no search
+  control and the WA Web rule the egui search
+  carries surfaces it there; a reversed two-word
+  query found nothing while the row highlight
+  already marked word by word; and the preview
+  sender was no search field, the live adapter
+  dropping the roster `preview_sender` whole and
+  the roster preview itself never reaching the
+  snapshot, so a chat history had not filled yet
+  painted a blank snippet line. The search now
+  answers the egui rule whole in every seat: a
+  typed query on the plain list surfaces an
+  archived chat (never a locked or channel row,
+  never under a kind filter, the label filter
+  still narrowing over it), each query word
+  matches any of title, roster preview, preview
+  sender, the cached last message's preview in
+  both catalog locales and its sender, or a
+  message body, and deleted and view-once content
+  stays sealed out of every field, a preview an
+  edit, revoke or delete left behind matching
+  nothing. `Chat` carries `preview` and
+  `preview_sender`, the egui core row fields: the
+  live adapter stamps them from the roster (a
+  stale upsert never stamps its older preview over
+  the standing one), from the newest filed message
+  and from send echoes through the sealed-safe
+  preview, and clears them with a clear or a
+  delete that empties the cache; the row paints
+  the roster preview, a group prefixing its stated
+  sender whole, until a cached message stands,
+  with no ticks beside a roster line. The
+  community composite glyph center the owner
+  ordered on 12 Dec 2026 is untouched. Three new
+  tests lock the archived surface, reversed words,
+  sender plus preview narrowing and the sealed
+  fields in the model, the roster preview and
+  sender, stale refusal and snapshot search in the
+  live adapter, and the roster snippet line in the
+  row. No i18n string changed, so the pins stand
+  at 3034 checked and 7323 dotted, 1829 central
+  keys and 574 GPUI-only, recounted by the pin
+  tests in the gate below. Gate on the lane box
+  (folk-chatlist45, active-glowworm-10055, rust
+  large aarch64, https clone reset to `9147cbf`
+  plus the lane patch with sha256
+  5b7263e83130cf3d48c5bf06d4d8670d28385f220540b21030ca617adc0a7b65
+  identical local and box before this entry,
+  system link libraries, cmake and libdbus
+  installed on the box, paused after; the first
+  clippy runs missed the `--` separator and were
+  rerun whole): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 994 gpui-app
+  tests passed in the default configuration (991
+  before, 3 new) and 1039 with `headless-shots`
+  (1036 before, 3 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). The capture run painted 314 shots, every
+  report line at `missing_tiles=0`. Still
+  UNVERIFIED: the archived row found by plain
+  search live in a real window over a real
+  account, a roster preview painting before
+  history fills on a real roster, native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.

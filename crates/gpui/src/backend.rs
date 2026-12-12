@@ -4598,23 +4598,17 @@ impl BackendPort for DemoBackend {
     fn chats(&self, filter: ChatFilter, query: &str) -> Vec<Chat> {
         // Same predicate and ordering as DemoModel::visible_chats, but
         // parameterised: the port must not mutate the model's own
-        // filter and search state to answer a read.
-        let query = query.trim().to_lowercase();
-        let body_hits: Vec<ChatId> = if query.is_empty() {
-            Vec::new()
-        } else {
-            self.model.search_messages(&query).iter().map(|m| m.chat_id).collect()
-        };
+        // filter and search state to answer a read. The
+        // token rule and the archived-under-search rule
+        // ride the model's own matcher, so the port and
+        // the painted list cannot disagree.
+        let tokens = crate::model::search_tokens(query);
         let mut visible: Vec<Chat> = self
             .model
             .chats()
             .iter()
-            .filter(|chat| filter.matches(chat))
-            .filter(|chat| {
-                query.is_empty()
-                    || chat.name.to_lowercase().contains(&query)
-                    || body_hits.contains(&chat.id)
-            })
+            .filter(|chat| filter.matches_search(chat, !tokens.is_empty()))
+            .filter(|chat| tokens.is_empty() || self.model.chat_matches_search(chat, &tokens))
             .cloned()
             .collect();
         visible.sort_by(|a, b| {

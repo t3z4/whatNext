@@ -1106,12 +1106,12 @@ fn live_kind_of(jid: &str) -> LiveChatKind {
 }
 
 struct ChatEntry {
+    /// The chat row whole, roster preview and preview
+    /// sender included: they ride the port `Chat` the
+    /// egui core row carries, so the snapshot paints
+    /// and searches them before history fills the
+    /// message cache.
     chat: Chat,
-    /// Last-message preview text from the roster row. The port
-    /// `Chat` has no preview field (the shell derives it from the
-    /// last cached message), so the roster preview is kept here
-    /// for search matching until history fills the cache.
-    preview: String,
     wire_kind: LiveChatKind,
     parent_jid: Option<String>,
     is_parent: bool,
@@ -3611,7 +3611,8 @@ impl LiveBackend {
                 self.messages.retain(|key, _| kept.contains(key));
                 self.message_meta.retain(|key, _| kept.contains(key));
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
-                    entry.preview.clear();
+                    entry.chat.preview.clear();
+                    entry.chat.preview_sender = None;
                     let snapshot = entry.chat.clone();
                     self.pending.push(PortEvent::ChatUpserted(snapshot));
                 }
@@ -4121,6 +4122,7 @@ impl LiveBackend {
                 let id = self.ids().message(&chat_jid, &message_id);
                 self.messages.remove(&(chat_jid.clone(), message_id.clone()));
                 self.message_meta.remove(&(chat_jid.clone(), message_id));
+                self.clear_preview_if_cache_empty(&chat_jid);
                 crate::msginfo::forget_receipt(
                     &mut self.receipt_log,
                     &mut self.receipt_log_order,
@@ -4785,6 +4787,7 @@ impl LiveBackend {
                 let key = (jid.clone(), message_id);
                 let removed = self.messages.remove(&key);
                 self.message_meta.remove(&key);
+                self.clear_preview_if_cache_empty(&jid);
                 if let Some(message) = removed {
                     self.pending.push(PortEvent::MessageDeleted {
                         chat_id: message.chat_id,
@@ -7124,6 +7127,21 @@ impl LiveBackend {
             previous.map(|entry| (entry.chat.muted, entry.mute_until)),
             now_unix_seconds(),
         );
+        // The preview fields name the chat's newest
+        // activity: a stale upsert (an older page, a
+        // replayed chunk) carries the preview of its
+        // own moment, so the known preview and sender
+        // stand over it, the egui roster merge rule.
+        let stale =
+            previous.is_some_and(|entry| minutes(live.timestamp) < entry.chat.last_activity);
+        let (preview, preview_sender) = if stale {
+            previous.map_or_else(
+                || (live.preview.clone(), live.preview_sender.clone()),
+                |entry| (entry.chat.preview.clone(), entry.chat.preview_sender.clone()),
+            )
+        } else {
+            (live.preview.clone(), live.preview_sender.clone())
+        };
         let mut entry = ChatEntry {
             chat: Chat {
                 id,
@@ -7139,6 +7157,8 @@ impl LiveBackend {
                     LiveChatKind::Broadcast => ChatKind::Broadcast,
                 },
                 subtitle: String::new(),
+                preview,
+                preview_sender,
                 typing,
                 about,
                 avatar_seed: avatar_seed(&live.jid),
@@ -7161,7 +7181,6 @@ impl LiveBackend {
                 disappearing_secs: live.ephemeral_secs,
                 last_activity: minutes(live.timestamp),
             },
-            preview: live.preview,
             wire_kind: live.kind,
             parent_jid: live.parent_jid,
             is_parent: live.is_parent,
@@ -7220,6 +7239,8 @@ impl LiveBackend {
                         ChatKind::Direct
                     },
                     subtitle: String::new(),
+                    preview: String::new(),
+                    preview_sender: None,
                     typing: false,
                     about: None,
                     avatar_seed: avatar_seed(&live.chat_jid),
@@ -7239,7 +7260,6 @@ impl LiveBackend {
                     disappearing_secs: 0,
                     last_activity: minutes(live.timestamp),
                 },
-                preview: String::new(),
                 wire_kind: LiveChatKind::Dm,
                 parent_jid: None,
                 is_parent: false,
@@ -7674,6 +7694,11 @@ impl LiveBackend {
             },
         );
         self.messages.insert(key.clone(), message.clone());
+        let filed_preview = message.preview();
+        let filed_sender = match &message.sender {
+            Sender::Other(sender) => Some(sender.clone()),
+            Sender::Me => None,
+        };
         self.register_rich_secret(&live);
         // A stub notice is not a participant message:
         // it never notifies and never counts unread,
@@ -7700,6 +7725,17 @@ impl LiveBackend {
         }
         if let Some(entry) = self.chats.get_mut(&live.chat_jid) {
             let activity = minutes(live.timestamp);
+            // The roster preview follows the newest
+            // filed message through its sealed-safe
+            // preview and sender, so a row whose roster
+            // upsert has not landed yet still paints and
+            // searches the line it stands on; an older
+            // paged message never stamps over a newer
+            // preview, the egui stale rule.
+            if activity >= entry.chat.last_activity {
+                entry.chat.preview = filed_preview;
+                entry.chat.preview_sender = filed_sender;
+            }
             if activity > entry.chat.last_activity {
                 entry.chat.last_activity = activity;
             }
@@ -8567,7 +8603,7 @@ impl LiveBackend {
         }
         if let Some(roster) = self.chats.get(jid) {
             channel.unread_count = roster.chat.unread_count;
-            channel.last_post = roster.preview.clone();
+            channel.last_post = roster.chat.preview.clone();
             channel.last_activity = roster.chat.last_activity;
             channel.favorite = roster.chat.favorite;
         }
@@ -8887,7 +8923,7 @@ impl LiveBackend {
         community.own_admin = self.group_own_admin.get(jid).copied().unwrap_or(false);
         community.announcement_chat = self.chats.get(jid).map(|entry| entry.chat.id);
         community.announcement =
-            self.chats.get(jid).map_or_else(String::new, |entry| entry.preview.clone());
+            self.chats.get(jid).map_or_else(String::new, |entry| entry.chat.preview.clone());
         community.link_candidates = self
             .chats
             .iter()
@@ -9669,6 +9705,23 @@ impl LiveBackend {
         }
     }
 
+    /// A delete that empties a chat's message cache
+    /// clears its roster preview with it: the row
+    /// paints the preview only while no cached message
+    /// stands, so a preview whose message just left
+    /// would paint gone text as the snippet.
+    fn clear_preview_if_cache_empty(&mut self, jid: &str) {
+        let chat_id = self.chats.get(jid).map(|entry| entry.chat.id);
+        let Some(chat_id) = chat_id else { return };
+        if self.messages.values().any(|message| message.chat_id == chat_id) {
+            return;
+        }
+        if let Some(entry) = self.chats.get_mut(jid) {
+            entry.chat.preview.clear();
+            entry.chat.preview_sender = None;
+        }
+    }
+
     /// Files the pending echo of one dispatched send
     /// under its minted wire id, the arrangement every
     /// egui live send takes: the backend upsert for the
@@ -9762,12 +9815,17 @@ impl LiveBackend {
                 mentions: Vec::new(),
             },
         );
+        // The roster preview follows the echo through
+        // its sealed-safe preview, never the raw body:
+        // a view-once caption stays sealed on the row.
+        let preview = message.preview();
         self.messages.insert(key, message);
         if let Some(entry) = self.chats.get_mut(jid) {
             entry.chat.last_activity = minutes(now);
             entry.chat.set_unread_count(0);
             entry.chat.archived = false;
-            entry.preview = body;
+            entry.chat.preview = preview;
+            entry.chat.preview_sender = None;
         }
         self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(jid);
@@ -9818,25 +9876,51 @@ impl SentSettings {
 
 impl BackendPort for LiveBackend {
     fn chats(&self, filter: ChatFilter, query: &str) -> Vec<Chat> {
-        let query = query.trim().to_lowercase();
-        let body_hits: HashSet<ChatId> = if query.is_empty() {
-            HashSet::new()
-        } else {
-            self.messages
-                .values()
-                .filter(|message| message.body.to_lowercase().contains(&query))
-                .map(|message| message.chat_id)
-                .collect()
-        };
+        // The same token rule and archived-under-search
+        // rule the painted list answers, over the fields
+        // this cache can state: title, roster preview
+        // and its sender, the cached last message's
+        // preview and sender, and message bodies with
+        // deleted and view-once content sealed out.
+        let tokens = crate::model::search_tokens(query);
         let mut visible: Vec<Chat> = self
             .chats
             .values()
-            .filter(|entry| filter.matches(&entry.chat))
+            .filter(|entry| filter.matches_search(&entry.chat, !tokens.is_empty()))
             .filter(|entry| {
-                query.is_empty()
-                    || entry.chat.name.to_lowercase().contains(&query)
-                    || entry.preview.to_lowercase().contains(&query)
-                    || body_hits.contains(&entry.chat.id)
+                if tokens.is_empty() {
+                    return true;
+                }
+                let chat = &entry.chat;
+                let mut fields = vec![chat.name.clone()];
+                let mut last: Option<&Message> = None;
+                for message in self.messages.values().filter(|m| m.chat_id == chat.id) {
+                    if last.is_none_or(|standing| message.sent_at >= standing.sent_at) {
+                        last = Some(message);
+                    }
+                    if !message.deleted && !message.view_once {
+                        fields.push(message.body.clone());
+                    }
+                }
+                // The roster preview matches only while
+                // it can still name the newest activity,
+                // the model matcher's stale rule.
+                if last.is_none_or(|message| {
+                    chat.preview == message.preview() || chat.last_activity > message.sent_at
+                }) {
+                    fields.push(chat.preview.clone());
+                    if let Some(sender) = &chat.preview_sender {
+                        fields.push(sender.clone());
+                    }
+                }
+                if let Some(last) = last {
+                    fields.push(last.preview());
+                    fields.push(last.preview_in(crate::i18n::Locale::Id));
+                    if let Sender::Other(sender) = &last.sender {
+                        fields.push(sender.clone());
+                    }
+                }
+                crate::model::tokens_match_fields(&tokens, &fields)
             })
             .map(|entry| entry.chat.clone())
             .collect();
@@ -10574,7 +10658,8 @@ impl BackendPort for LiveBackend {
             entry.chat.last_activity = minutes(now);
             entry.chat.set_unread_count(0);
             entry.chat.archived = false;
-            entry.preview = body.to_owned();
+            entry.chat.preview = body.to_owned();
+            entry.chat.preview_sender = None;
         }
         self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(&jid);
@@ -10610,6 +10695,7 @@ impl BackendPort for LiveBackend {
         }
         self.messages.remove(&(chat_jid.clone(), message_id.clone()));
         self.message_meta.remove(&(chat_jid.clone(), message_id));
+        self.clear_preview_if_cache_empty(&chat_jid);
         // The message leaves the mirror now, so its
         // receipt history leaves with it, the egui
         // funnel rule.
@@ -14786,6 +14872,8 @@ impl BackendPort for LiveBackend {
                     name: self.settings.profile_name.clone(),
                     kind: ChatKind::Direct,
                     subtitle: String::new(),
+                    preview: String::new(),
+                    preview_sender: None,
                     typing: false,
                     about: None,
                     avatar_seed: avatar_seed(&jid),
@@ -14807,7 +14895,6 @@ impl BackendPort for LiveBackend {
                     disappearing_secs: 0,
                     last_activity: 0,
                 },
-                preview: String::new(),
                 wire_kind: LiveChatKind::Dm,
                 parent_jid: None,
                 is_parent: false,
@@ -16513,6 +16600,44 @@ mod tests {
         // connection came up: history, never a popup.
         assert!(events.iter().any(|e| matches!(e, PortEvent::MessageReceived { live: false, .. })));
         assert!(live.drain_events().is_empty());
+    }
+
+    #[test]
+    fn plain_search_finds_archived_by_roster_preview_and_sender() {
+        // The roster preview and its sender ride the
+        // chat row, so a plain-list search finds an
+        // archived group by reversed title words and by
+        // sender plus preview word before any message
+        // is cached, the egui `filter_chats` rule; the
+        // unsearched list and a kind-filtered search
+        // still hide it, and a stale roster upsert
+        // never stamps its older preview over the
+        // standing one.
+        let (mut live, _cmd_rx) = manual();
+        let mut group = live_chat(GROUP, "Weekend Plans", LiveChatKind::Group, 1_700_000_300);
+        group.archived = true;
+        group.preview = "Praktikum pindah lab".to_owned();
+        group.preview_sender = Some("Dani Joest".to_owned());
+        live.apply_wire_event(WireEvent::ChatUpsert(group));
+        assert!(live.chats(ChatFilter::All, "").is_empty(), "unsearched All hides archived");
+        let found = live.chats(ChatFilter::All, "plans weekend");
+        assert_eq!(found.len(), 1, "archived title, reversed words");
+        assert_eq!(found[0].preview, "Praktikum pindah lab");
+        assert_eq!(found[0].preview_sender.as_deref(), Some("Dani Joest"));
+        assert_eq!(live.chats(ChatFilter::All, "dani praktikum").len(), 1);
+        assert!(live.chats(ChatFilter::Groups, "weekend").is_empty());
+        let mut stale = live_chat(GROUP, "Weekend Plans", LiveChatKind::Group, 1_700_000_100);
+        stale.archived = true;
+        stale.preview = "old preview".to_owned();
+        stale.preview_sender = Some("Old Sender".to_owned());
+        live.apply_wire_event(WireEvent::ChatUpsert(stale));
+        assert_eq!(live.chats(ChatFilter::All, "dani praktikum").len(), 1, "stale preview refused");
+        assert!(live.chats(ChatFilter::All, "old").is_empty());
+        // The snapshot carries the same row, so the
+        // painted list searches what the port answers.
+        let mut view = live.snapshot();
+        view.set_search_query("joest lab");
+        assert_eq!(view.visible_chats().len(), 1);
     }
 
     #[test]

@@ -894,7 +894,17 @@ impl RowData {
                 Sender::Me => message.preview_in(locale),
             },
             Some(message) => message.preview_in(locale),
-            None => String::new(),
+            // No cached message yet: the roster preview
+            // the backend stated paints instead of a
+            // blank line, a group row prefixing its
+            // stated sender whole, the egui
+            // `chat_preview_line` construction. No ticks
+            // stand beside it: the roster states no
+            // delivery rung.
+            None => match (&chat.preview_sender, chat.is_group()) {
+                (Some(sender), true) => format!("{sender}: {}", chat.preview),
+                _ => chat.preview.clone(),
+            },
         };
         let ticks =
             last.filter(|message| message.is_outgoing()).map(|message| match message.status {
@@ -2005,6 +2015,29 @@ mod tests {
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
         assert_eq!(bimo.ticks, Some((Icon::DoneAll, true)));
         assert_eq!(bimo.preview, "That sounds good, thanks.");
+    }
+
+    #[test]
+    fn roster_preview_paints_until_a_message_is_cached() {
+        // A chat the roster named before history filled
+        // the cache paints the stated preview instead
+        // of a blank line, a group prefixing its stated
+        // sender whole, the egui `chat_preview_line`;
+        // no ticks stand beside a roster preview.
+        let model = DemoModel::demo();
+        let mut group = model.chat(ChatId(2)).unwrap().clone();
+        group.id = ChatId(90);
+        group.preview = "Praktikum pindah lab".to_owned();
+        group.preview_sender = Some("~Dani Joest".to_owned());
+        let row = RowData::from_chat(&model, &group, Locale::En, None, None, None);
+        assert_eq!(row.preview, "~Dani Joest: Praktikum pindah lab");
+        assert_eq!(row.ticks, None);
+        let mut direct = model.chat(ChatId(3)).unwrap().clone();
+        direct.id = ChatId(91);
+        direct.preview = "Sure, I will send the notes".to_owned();
+        direct.preview_sender = Some("Sarah Miller".to_owned());
+        let row = RowData::from_chat(&model, &direct, Locale::En, None, None, None);
+        assert_eq!(row.preview, "Sure, I will send the notes", "direct rows name no sender");
     }
 
     #[test]
