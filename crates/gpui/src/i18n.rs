@@ -4926,16 +4926,18 @@ mod tests {
         // status count, cross-post and learn more keys
         // through the central catalog, the ten status
         // keys having moved there from the status module
-        // table. 3132 at the batch 39 integration so
+        // table. 3134 at the batch 39 integration so
         // far: the bug bundle lane names the seven area,
         // eight cause and likely keys the catalog already
         // carried at the bug entry meta line and its
         // locale key tables, the labels lane names the
         // closed, appointments only and selected hours
-        // templates over the retired open days pair, and
-        // the conversation lane slash quick-reply chooser
-        // names its suggestions key through the catalog.
-        assert_eq!(checked, 3132, "statically named lookup keys scanned");
+        // templates over the retired open days pair, the
+        // conversation lane slash quick-reply chooser
+        // names its suggestions key through the catalog,
+        // and the media lane channel info creation label
+        // names time.today and time.yesterday.
+        assert_eq!(checked, 3134, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17225,15 +17227,16 @@ mod tests {
         // at batch 38: the same 48 retired emoji.name
         // literal sites leave the scan, and the shell
         // lane privacy count, cross-post and learn more
-        // lookup and test sites land. 7370 at the batch
+        // lookup and test sites land. 7372 at the batch
         // 39 integration so far: the bug bundle lane
         // area, cause and likely key literal sites land
         // over keys the catalog already carried, the
         // labels lane template sites land over the
-        // retired open days pair, and the conversation
-        // lane quick-reply suggestions key lands at its
-        // lookup site and its two catalog rows.
-        assert_eq!(checked, 7370, "key-shaped literal sites scanned");
+        // retired open days pair, the conversation lane
+        // quick-reply suggestions key lands at its lookup
+        // site and its two catalog rows, and the media
+        // lane channel info creation label sites land.
+        assert_eq!(checked, 7372, "key-shaped literal sites scanned");
     }
 
     #[test]

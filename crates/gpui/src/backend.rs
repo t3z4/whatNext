@@ -41,6 +41,7 @@
 //! | status new post | wire `StatusReceived` for an id the feed does not hold yet, `live` false for catch-up stamped before this connection; a redelivery, a media landing and a seen receipt are their own events, never a new post |
 //! | status forward / download | wire `ForwardMessage` / `DownloadMedia` from the broadcast address; the forward is dispatch only, the download settles as `StatusMediaSaved` / `StatusMediaDownloadFailed` named by status; both ride the session protocol cache, so a history-synced status answers the backend's own failure notice instead of a fabricated copy or file |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
+//! | channel info | wire `FetchChannelInfo`, its `ChannelInfoFetched` answer filed as the admin count and follower sample beside the metadata (creation day on the channel record), the egui dock payload |
 //! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
 //! | group create | wire `CreateGroup` over the picked direct chats, settled by the answering group upsert (the picked picture then rides `SetGroupPicture`), a wire `Error` settling it failed; the demo files the group at once |
 //! | group info / members | wire `FetchGroupMembers` (its `GroupMembers`, `GroupApprovalState`, `GroupModesState` and `GroupPermissionsState` answers), `SetGroupInfo` settled by `GroupInfoSaved` / `GroupInfoFailed`, `GroupParticipants` add/remove/promote/demote settled by the refreshed member list, invite fetch/reset, approval, announce/locked and the permission setters settled by their state answers; the demo applies each locally |
@@ -101,10 +102,11 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::model::{
-    Call, Channel, ChannelId, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId, ChatKind,
-    Community, CommunityId, DemoModel, EventMessage, EventRsvp, Label, Message, MessageId,
-    MessageReceipt, MessageStatus, PhotoBytes, PinDuration, ReceiptKind, Sender, Settings,
-    StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate, MAX_PINNED_CHATS,
+    Call, Channel, ChannelId, ChannelInfo, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId,
+    ChatKind, Community, CommunityId, DemoModel, EventMessage, EventRsvp, Label, Message,
+    MessageId, MessageReceipt, MessageStatus, PhotoBytes, PinDuration, ReceiptKind, Sender,
+    Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate,
+    MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport};
 
@@ -3998,6 +4000,18 @@ pub trait BackendPort {
     /// (wire `FetchChannelInfo` live, no-op in demo).
     fn request_channel_info(&mut self, _id: ChannelId) -> BackendResult<()> {
         Ok(())
+    }
+
+    /// One channel's info-fetch record, when the fetch
+    /// has answered: the admin count and follower sample
+    /// the info page paints. `None` while nothing has
+    /// landed, so the page shows the rows its metadata
+    /// supports and nothing invented (the egui dock
+    /// rule). The demo carries no info fetch and answers
+    /// `None`; the live adapter files each
+    /// `ChannelInfoFetched` answer here.
+    fn channel_info(&self, _id: ChannelId) -> Option<ChannelInfo> {
+        None
     }
 
     /// The own identity for the Message yourself row,

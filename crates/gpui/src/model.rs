@@ -1255,8 +1255,30 @@ pub struct Channel {
     /// chat id spaces are separate, so the link is data,
     /// never an id equality guess.
     pub chat_id: Option<ChatId>,
+    /// Wall minutes the channel was created, on the
+    /// model's local grid like `last_activity`; 0 while
+    /// the server has not reported one, and the info
+    /// page then paints no creation row (the egui dock
+    /// rule).
+    pub created_at: i64,
     pub last_post: String,
     pub last_activity: i64,
+}
+
+/// One channel's info-fetch payload beyond the plain
+/// metadata: the facts the wire `FetchChannelInfo`
+/// answers for the info page, the port spelling of the
+/// backend's `LiveChannelInfo` tail. Only admins and
+/// owners are answered either fact; everyone else keeps
+/// the empty record and the page paints neither row.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChannelInfo {
+    /// How many admins the channel has, when answered.
+    pub admin_count: Option<u32>,
+    /// A sample of follower display names, one bounded
+    /// server page; blank names ride along and the
+    /// surface skips them, the egui dock rule.
+    pub follower_names: Vec<String>,
 }
 
 /// What one channel post carries, the port vocabulary
@@ -2116,6 +2138,7 @@ impl DemoModel {
                 blocked: false,
                 invite_code: None,
                 chat_id: None,
+                created_at: 0,
                 last_post: "GPUI spike: shell measurements are in.".to_owned(),
                 last_activity: at(3, 12, 0),
             },
@@ -2134,6 +2157,7 @@ impl DemoModel {
                 blocked: false,
                 invite_code: None,
                 chat_id: None,
+                created_at: 0,
                 last_post: "This week in Rust, issue 612.".to_owned(),
                 last_activity: at(2, 7, 30),
             },
@@ -3627,6 +3651,7 @@ impl DemoModel {
                 blocked: false,
                 invite_code: None,
                 chat_id: None,
+                created_at: at,
                 last_post: String::new(),
                 last_activity: at,
             },

@@ -14814,7 +14814,7 @@ impl Shell {
                     followers: channel.followers,
                     verified: channel.verified,
                     invite_code: channel.invite_code.clone(),
-                    created_label: None,
+                    created_label: self.channel_created_label(channel.created_at),
                     unread: channel.unread_count,
                     last_post: channel.last_post.clone(),
                     last_time_label: self.time_label(channel.last_activity),
@@ -14891,27 +14891,106 @@ impl Shell {
             .collect()
     }
 
+    /// The info page's creation-day label, the egui
+    /// `fmt_day` words: Today or Yesterday against the
+    /// local day, else the full date in the shell locale.
+    /// `None` while the server has not reported a
+    /// creation day, so no row paints.
+    fn channel_created_label(&self, created_at: i64) -> Option<String> {
+        if created_at <= 0 {
+            return None;
+        }
+        let now = self.model().now_minutes();
+        let days_ago = now.div_euclid(24 * 60) - created_at.div_euclid(24 * 60);
+        Some(match days_ago {
+            0 => i18n::t("time.today", self.locale).to_owned(),
+            1 => i18n::t("time.yesterday", self.locale).to_owned(),
+            _ => {
+                let (year, month, day) = crate::model::civil_from_wall_minutes(created_at);
+                format!("{day} {} {year}", i18n::month_name(self.locale, month))
+            }
+        })
+    }
+
+    /// The open channel's info-fetch record and its
+    /// follower sample as surface people. The sample
+    /// carries names only, so a person here carries the
+    /// name and nothing invented beside it; blank names
+    /// ride along and the surface skips them, the egui
+    /// dock rule.
+    fn channel_info_people(&self) -> (Option<crate::model::ChannelInfo>, Vec<channels::Person>) {
+        let info = self.open_channel_id().and_then(|id| self.backend.channel_info(id));
+        let followers = info
+            .as_ref()
+            .map(|info| {
+                info.follower_names
+                    .iter()
+                    .enumerate()
+                    .map(|(index, name)| channels::Person {
+                        id: format!("follower-{index}"),
+                        name: name.clone(),
+                        subtitle: None,
+                        photo: None,
+                        is_admin: false,
+                        is_owner: false,
+                        is_me: false,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        (info, followers)
+    }
+
+    /// The info row's media total for the open channel:
+    /// media, links and docs over the roster chat's
+    /// loaded messages, the egui dock's sum and the info
+    /// dock's own counting rule. No linked roster chat,
+    /// no count invented.
+    fn open_channel_media_count(&self) -> usize {
+        let Some(id) = self.open_channel_id() else {
+            return 0;
+        };
+        let Some(chat_id) = self
+            .backend
+            .channels()
+            .iter()
+            .find(|channel| channel.id == id)
+            .and_then(|channel| channel.chat_id)
+        else {
+            return 0;
+        };
+        self.backend
+            .messages(chat_id)
+            .map(|messages| MediaCounts::from_messages(messages.iter()).total())
+            .unwrap_or(0)
+    }
+
     fn channels_props<'a>(
         &'a self,
         theme: Theme,
         width: f32,
         entries: &'a [channels::ChannelEntry],
         posts: &'a [channels::Post],
-        load: &'a channels::LoadState,
-        directory_load: &'a channels::LoadState,
+        info: Option<&'a crate::model::ChannelInfo>,
+        followers: &'a [channels::Person],
     ) -> channels::ChannelsProps<'a> {
+        // The followed list and the open stream stand on
+        // the backend snapshot, so their load reads
+        // Ready; the directory has no fetch in the
+        // contract and stands Unavailable on its own
+        // state, never borrowed from the followed load:
+        // an empty list under Ready would read as a fetch
+        // that answered with nothing.
+        static LOAD: channels::LoadState = channels::LoadState::Ready;
+        static DIRECTORY_LOAD: channels::LoadState = channels::LoadState::Unavailable;
+        let load = &LOAD;
+        let directory_load = &DIRECTORY_LOAD;
         channels::ChannelsProps {
             theme,
             locale: self.locale,
             state: &self.channels_state,
             followed: entries,
             followed_load: load,
-            // No directory fetch exists in the backend
-            // contract, so the directory stands unavailable
-            // on its own state, never borrowed from the
-            // followed load: an empty list under Ready
-            // would read as a fetch that answered with
-            // nothing.
             directory: &[],
             directory_load,
             directory_categories: &[],
@@ -14925,11 +15004,19 @@ impl Shell {
             posts_load: load,
             posts_has_older: false,
             admins: &[],
-            admin_count: None,
-            followers: &[],
-            followers_is_sample: false,
+            // The info fetch's own facts, filed by the
+            // live adapter: the admin count row and the
+            // follower sample stand only while the fetch
+            // answered them, never as zeroes.
+            admin_count: info.and_then(|info| info.admin_count),
+            followers,
+            followers_is_sample: !followers.is_empty(),
             info_load: load,
-            media_count: 0,
+            media_count: if self.channels_state.page == channels::ChannelsPage::Info {
+                self.open_channel_media_count()
+            } else {
+                0
+            },
             live_mode: self.mode == ShellMode::Live,
             // No channel report stands in the backend
             // contract: `ReportSpam` names one message and
@@ -14954,15 +15041,14 @@ impl Shell {
             .and_then(|id| entries.iter().find(|entry| entry.id == id))
             .map(|entry| self.channel_posts(entry))
             .unwrap_or_default();
-        let load = channels::LoadState::Ready;
-        let directory_load = channels::LoadState::Unavailable;
+        let (info, followers) = self.channel_info_people();
         let props = self.channels_props(
             theme,
             width.unwrap_or(channels::WIDTH),
             &entries,
             &posts,
-            &load,
-            &directory_load,
+            info.as_ref(),
+            &followers,
         );
         channels::render(&props, cx, Self::on_channels_action).into_any_element()
     }
@@ -14983,10 +15069,15 @@ impl Shell {
             .and_then(|id| entries.iter().find(|entry| entry.id == id))
             .map(|entry| self.channel_posts(entry))
             .unwrap_or_default();
-        let load = channels::LoadState::Ready;
-        let directory_load = channels::LoadState::Unavailable;
-        let props =
-            self.channels_props(theme, channels::WIDTH, &entries, &posts, &load, &directory_load);
+        let (info, followers) = self.channel_info_people();
+        let props = self.channels_props(
+            theme,
+            channels::WIDTH,
+            &entries,
+            &posts,
+            info.as_ref(),
+            &followers,
+        );
         channels::render_sheet(&props, cx, Self::on_channels_action).map(|sheet| {
             deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(sheet))
                 .with_priority(3)
@@ -15067,6 +15158,10 @@ impl Shell {
             ChannelsAction::OpenChannel(id) | ChannelsAction::OpenInfo(id) => Some(id.clone()),
             _ => None,
         };
+        let info_opened = match &action {
+            ChannelsAction::OpenInfo(id) => Some(id.clone()),
+            _ => None,
+        };
         if action == ChannelsAction::Back
             && self.channels_state.page == channels::ChannelsPage::Create
         {
@@ -15082,6 +15177,16 @@ impl Shell {
             if let Ok(raw) = id.parse::<u32>() {
                 let _ = self.backend.mark_channel_read(ChannelId(raw));
                 self.drain_backend_events();
+            }
+        }
+        if let Some(id) = info_opened {
+            // The info page opens at once with what is on
+            // hand and the fetch fills the admin count and
+            // follower sample when it lands, the egui
+            // `open_channel_info` rule. A refusal leaves
+            // the standing rows, never a blocked page.
+            if let Ok(raw) = id.parse::<u32>() {
+                let _ = self.backend.request_channel_info(ChannelId(raw));
             }
         }
         if self.channels_state.page == channels::ChannelsPage::AdminSettings {
@@ -15313,7 +15418,22 @@ impl Shell {
                 }
             }
             ChannelsAction::OpenMedia => {
-                self.gallery_state = GalleryState::global();
+                // The dock's gallery rule: the channel's
+                // own media, links and docs, scoped to its
+                // roster chat. No linked roster chat stands
+                // behind the row yet, so the global gallery
+                // is the honest fallback.
+                let scoped = self.open_channel_id().and_then(|id| {
+                    self.backend
+                        .channels()
+                        .into_iter()
+                        .find(|channel| channel.id == id)
+                        .and_then(|channel| channel.chat_id.map(|chat_id| (chat_id, channel.name)))
+                });
+                self.gallery_state = match scoped {
+                    Some((chat_id, name)) => GalleryState::for_chat(chat_id, name),
+                    None => GalleryState::global(),
+                };
                 self.go(Destination::Surface(Surface::Media), cx);
             }
             ChannelsAction::RetryFollowed => self.refresh_lists(cx),
