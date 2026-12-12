@@ -12079,3 +12079,58 @@ report at `missing_tiles=0` in both. A fourth fix
   pairs, GPU window paint and frame time, live QR
   pairing, a live privacy write against a real
   account, Windows and macOS.
+- Batch 38 integration (the six lanes above merged
+  one by one into the shell15 worktree in bug bundle,
+  chat list, labels, conversation, media and shell
+  order, the lane entries unioned in that order, no
+  cherry-pick). The chat list lane stands without its
+  own entry: global search now matches word by word
+  in any order with every word marked, locked and
+  channel chats leave the chat hits, the message hits
+  and the recent row under the folder rule, opening a
+  global result remembers the term in recent
+  searches, and only an http or https body reads as a
+  link hit. The seam review settled one real defect
+  the lane gate had left UNVERIFIED: the multi-word
+  highlight merged adjacent matches into one run, so
+  repeated matches of one word lost their own runs;
+  only overlapping word matches merge now, and the
+  lane formatting the gate flagged stands formatted.
+  The other seams stood clean. The media lost-roster
+  audience chips and privacy sheet dim and the shell
+  privacy status count, sublines and cross-post
+  switches read the same audience record from
+  different pages, the ten status keys resolving from
+  the central catalog the shell lane moved them to.
+  The conversation emoji recents record a status pick
+  only while its composer stands, beside the media
+  dim closing that sheet. The bug bundle detailed
+  export toast records its origin entry once while
+  every other lane error toast stays bare, and the
+  labels catalog search keeps its own phrase rule
+  apart from the chat list word rule. The i18n pins
+  settle at 3099 checked and 7350 dotted, 1828
+  central keys and 573 GPUI-only, the sum of the lane
+  deltas over the batch 37 pins. Gate on the
+  integration box (folk-integration38,
+  selected-kit-44016, rust large aarch64, https clone
+  reset to the remote `gpui` head `1719f8c` plus the
+  integration patch, patch sha256
+  0a90230507e44e7415146087afb9157c83e97953ffe0a12b036fa2d79d974f42
+  identical local and box, system link libraries,
+  cmake and libdbus installed on the box, paused
+  after; the first run caught the adjacent highlight
+  merge and the lane formatting, the final tree
+  re-gated on the same box): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without `headless-shots`,
+  950 gpui-app tests passed in the default
+  configuration and 988 with `headless-shots` (0
+  failed in both; 1 ignored capture with the feature,
+  2 ignored doc tests in both). The capture run
+  painted 314 shots, every report line at
+  `missing_tiles=0`. Still UNVERIFIED: everything the
+  lane entries above name, none of it re-proven by
+  this gate, which proves the seams only;
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
