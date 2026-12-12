@@ -233,6 +233,9 @@ pub enum SettingsPage {
     ChatHistory,
     /// Notifications page.
     Notifications,
+    /// One notification category drilled inside
+    /// Notifications, the egui category page.
+    NotificationCategory(NotifyCategory),
     /// Storage and data page.
     Storage,
     /// Manage storage, drilled inside Storage: the
@@ -270,6 +273,7 @@ impl SettingsPage {
             Self::Backup => "Chat backup",
             Self::ChatHistory => "Chat history",
             Self::Notifications => "Notifications",
+            Self::NotificationCategory(kind) => kind.title(),
             Self::Storage => "Storage and data",
             Self::ManageStorage => "Manage storage",
             Self::Shortcuts => "Keyboard shortcuts",
@@ -299,6 +303,7 @@ impl SettingsPage {
             Self::Backup => "chats_page.backup",
             Self::ChatHistory => "chats_page.history",
             Self::Notifications => "settings.notifications",
+            Self::NotificationCategory(kind) => kind.title_key(),
             Self::Storage => "settings.storage_data",
             Self::ManageStorage => "settings.manage_storage",
             Self::Shortcuts => "settings.panel_shortcuts",
@@ -328,6 +333,7 @@ impl SettingsPage {
             | Self::Backup
             | Self::ChatHistory => Some(Self::Chats),
             Self::ManageStorage => Some(Self::Storage),
+            Self::NotificationCategory(_) => Some(Self::Notifications),
             _ => Some(Self::Root),
         }
     }
@@ -339,6 +345,119 @@ impl SettingsPage {
     #[must_use]
     pub const fn is_whatnext(self) -> bool {
         matches!(self, Self::Advanced | Self::CustomTheme | Self::AppLockSetup)
+    }
+}
+
+// ----------------------------------------------------------------
+// Notifications vocabulary
+// ----------------------------------------------------------------
+
+/// One notification category row on the Notifications
+/// page. The egui page drills each category into its own
+/// page carrying the one switch; there is no master
+/// switch above them, so the category switches are the
+/// whole gate, exactly as the egui notify settings read
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NotifyCategory {
+    /// Direct messages.
+    Messages,
+    /// Group messages, mentions and replies included.
+    Groups,
+    /// Status posts.
+    Status,
+    /// Incoming calls.
+    Calls,
+}
+
+impl NotifyCategory {
+    /// All categories in the egui row order.
+    pub const ALL: [Self; 4] = [Self::Messages, Self::Groups, Self::Status, Self::Calls];
+
+    /// Row and page title.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Messages => "Messages",
+            Self::Groups => "Groups",
+            Self::Status => "Status",
+            Self::Calls => "Calls",
+        }
+    }
+
+    /// Catalog key for [`NotifyCategory::title`].
+    #[must_use]
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::Messages => "notifications.messages_row",
+            Self::Groups => "notifications.groups_row",
+            Self::Status => "notifications.status_row",
+            Self::Calls => "notifications.calls_row",
+        }
+    }
+
+    /// The switch caption on the category page, the egui
+    /// caption for the same switch.
+    #[must_use]
+    pub const fn caption(self) -> &'static str {
+        match self {
+            Self::Messages => "Get notified about new messages",
+            Self::Groups => "Including @mentions and replies",
+            Self::Status => "Get notified when contacts post a status",
+            Self::Calls => "Get notified about incoming calls",
+        }
+    }
+
+    /// Catalog key for [`NotifyCategory::caption`].
+    #[must_use]
+    pub const fn caption_key(self) -> &'static str {
+        match self {
+            Self::Messages => "notifications.messages_caption",
+            Self::Groups => "notifications.groups_caption",
+            Self::Status => "notifications.status_caption",
+            Self::Calls => "notifications.calls_caption",
+        }
+    }
+
+    /// Row icon, the egui category marks.
+    const fn icon(self) -> Icon {
+        match self {
+            Self::Messages => Icon::Chat,
+            Self::Groups => Icon::Group,
+            Self::Status => Icon::Status,
+            Self::Calls => Icon::Phone,
+        }
+    }
+
+    /// The switch this category page flips.
+    #[must_use]
+    pub const fn toggle(self) -> SettingToggle {
+        match self {
+            Self::Messages => SettingToggle::NotifyMessages,
+            Self::Groups => SettingToggle::NotifyGroups,
+            Self::Status => SettingToggle::NotifyStatus,
+            Self::Calls => SettingToggle::NotifyCalls,
+        }
+    }
+
+    /// Focus stop id of the category row.
+    const fn row_id(self) -> &'static str {
+        match self {
+            Self::Messages => "settings-notifications-messages",
+            Self::Groups => "settings-notifications-groups",
+            Self::Status => "settings-notifications-status",
+            Self::Calls => "settings-notifications-calls",
+        }
+    }
+
+    /// Focus stop id of the category page switch.
+    const fn switch_id(self) -> &'static str {
+        match self {
+            Self::Messages => "settings-notifications-messages-show",
+            Self::Groups => "settings-notifications-groups-show",
+            Self::Status => "settings-notifications-status-show",
+            Self::Calls => "settings-notifications-calls-show",
+        }
     }
 }
 
@@ -1129,8 +1248,6 @@ pub enum SettingToggle {
     BackupIncludeVideos,
     /// Backup: end-to-end encrypted backup.
     BackupEncrypted,
-    /// Notifications: show notifications (master).
-    ShowNotifications,
     /// Notifications: messages.
     NotifyMessages,
     /// Notifications: groups.
@@ -1601,8 +1718,6 @@ pub struct SettingsDeepState {
     pub backup_include_videos: bool,
     /// Backup: end-to-end encrypted backup switch.
     pub backup_encrypted: bool,
-    /// Notifications: master switch.
-    pub show_notifications: bool,
     /// Notifications: messages switch.
     pub notify_messages: bool,
     /// Notifications: groups switch.
@@ -1702,7 +1817,6 @@ impl Default for SettingsDeepState {
             backup_frequency: BackupFrequency::Never,
             backup_include_videos: false,
             backup_encrypted: false,
-            show_notifications: true,
             notify_messages: true,
             notify_groups: true,
             notify_status: false,
@@ -1786,7 +1900,6 @@ impl SettingsDeepState {
             SettingToggle::KeepChatsArchived => self.keep_chats_archived,
             SettingToggle::BackupIncludeVideos => self.backup_include_videos,
             SettingToggle::BackupEncrypted => self.backup_encrypted,
-            SettingToggle::ShowNotifications => self.show_notifications,
             SettingToggle::NotifyMessages => self.notify_messages,
             SettingToggle::NotifyGroups => self.notify_groups,
             SettingToggle::NotifyStatus => self.notify_status,
@@ -1818,7 +1931,6 @@ impl SettingsDeepState {
             SettingToggle::KeepChatsArchived => &mut self.keep_chats_archived,
             SettingToggle::BackupIncludeVideos => &mut self.backup_include_videos,
             SettingToggle::BackupEncrypted => &mut self.backup_encrypted,
-            SettingToggle::ShowNotifications => &mut self.show_notifications,
             SettingToggle::NotifyMessages => &mut self.notify_messages,
             SettingToggle::NotifyGroups => &mut self.notify_groups,
             SettingToggle::NotifyStatus => &mut self.notify_status,
@@ -2943,6 +3055,9 @@ pub fn render<T: 'static>(
         SettingsPage::Backup => backup_body(props, cx, on_action).into_any_element(),
         SettingsPage::ChatHistory => history_body(props, cx, on_action).into_any_element(),
         SettingsPage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
+        SettingsPage::NotificationCategory(kind) => {
+            notification_category_body(props, kind, cx, on_action).into_any_element()
+        }
         SettingsPage::Storage => storage_body(props, cx, on_action).into_any_element(),
         SettingsPage::ManageStorage => manage_storage_body(props, cx, on_action).into_any_element(),
         SettingsPage::Shortcuts => shortcuts_body(props).into_any_element(),
@@ -5885,99 +6000,103 @@ fn notifications_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Div {
+    // The egui anatomy whole: the four category rows
+    // drill into their own pages with the state word
+    // under the title, then preview, sound and outgoing
+    // sound in that order, the test row and the
+    // permission footnote. No master switch and no
+    // section labels stand above them; the sound gate is
+    // global, so its switch lives here once and never on
+    // a category page, where it would read as a
+    // per-category choice.
     let theme = props.theme;
-    div().flex().flex_col().children(vec![
-        switch_row(
+    let mut children: Vec<AnyElement> = Vec::new();
+    for kind in NotifyCategory::ALL {
+        let on = props.state.toggle_value(kind.toggle());
+        children.push(nav_row(
             props,
-            "settings-notifications-master",
-            label("notifications.show", "Show notifications", props.locale),
-            label("notifications.show_caption", "Get notified about new messages, groups, status and calls", props.locale),
-            SettingToggle::ShowNotifications,
+            kind.row_id(),
+            kind.icon(),
+            label(kind.title_key(), kind.title(), props.locale),
+            label(
+                if on { "notifications.on" } else { "notifications.off" },
+                if on { "On" } else { "Off" },
+                props.locale,
+            )
+            .to_string(),
+            SettingsAction::OpenPage(SettingsPage::NotificationCategory(kind)),
             cx,
             on_action,
-        ),
-        section_label(theme, label("notifications.notify_about", "Notify me about", props.locale)).into_any_element(),
-        switch_row(
-            props,
-            "settings-notifications-messages",
-            label("notifications.messages_row", "Messages", props.locale),
-            label("notifications.messages_caption", "Get notified about new messages", props.locale),
-            SettingToggle::NotifyMessages,
-            cx,
-            on_action,
-        ),
-        switch_row(
-            props,
-            "settings-notifications-groups",
-            label("notifications.groups_row", "Groups", props.locale),
-            label("notifications.groups_caption", "Including @mentions and replies", props.locale),
-            SettingToggle::NotifyGroups,
-            cx,
-            on_action,
-        ),
-        switch_row(
-            props,
-            "settings-notifications-status",
-            label("notifications.status_row", "Status", props.locale),
-            label("notifications.status_caption", "Get notified when contacts post a status", props.locale),
-            SettingToggle::NotifyStatus,
-            cx,
-            on_action,
-        ),
-        switch_row(
-            props,
-            "settings-notifications-calls",
-            label("notifications.calls_row", "Calls", props.locale),
-            label("notifications.calls_caption", "Get notified about incoming calls", props.locale),
-            SettingToggle::NotifyCalls,
-            cx,
-            on_action,
-        ),
-        section_label(theme, label("notifications.sound_preview", "Sound and preview", props.locale)).into_any_element(),
-        switch_row(
-            props,
-            "settings-notifications-sound",
-            label("notifications.sound", "Notification sound", props.locale),
-            label("notifications.sound_caption", "Play a sound for every notification category", props.locale),
-            SettingToggle::NotificationSound,
-            cx,
-            on_action,
-        ),
-        switch_row(
-            props,
-            "settings-notifications-preview",
-            label("notifications.preview", "Show preview", props.locale),
-            label("notifications.preview_caption", "Show message text in notifications", props.locale),
-            SettingToggle::NotificationPreview,
-            cx,
-            on_action,
-        ),
-        switch_row(
-            props,
-            "settings-notifications-outgoing",
-            label("notifications.outgoing_sound", "Play sound for outgoing messages", props.locale),
-            label("notifications.outgoing_sound_caption", "Play a short sound when your message is sent", props.locale),
-            SettingToggle::OutgoingSound,
-            cx,
-            on_action,
-        ),
-        divider(theme).into_any_element(),
-        nav_row(
-            props,
-            "settings-notifications-test",
-            Icon::Bell,
-            label("notifications.test", "Send a test notification", props.locale),
-            String::new(),
-            SettingsAction::SendTestNotification,
-            cx,
-            on_action,
-        ),
+        ));
+    }
+    children.push(divider(theme).into_any_element());
+    children.push(switch_row(
+        props,
+        "settings-notifications-preview",
+        label("notifications.preview", "Show preview", props.locale),
+        label("notifications.preview_caption", "Show message text in notifications", props.locale),
+        SettingToggle::NotificationPreview,
+        cx,
+        on_action,
+    ));
+    children.push(switch_row(
+        props,
+        "settings-notifications-sound",
+        label("notifications.sound", "Notification sound", props.locale),
+        label("notifications.sound_caption", "Play a sound for every notification category", props.locale),
+        SettingToggle::NotificationSound,
+        cx,
+        on_action,
+    ));
+    children.push(switch_row(
+        props,
+        "settings-notifications-outgoing",
+        label("notifications.outgoing_sound", "Play sound for outgoing messages", props.locale),
+        label("notifications.outgoing_sound_caption", "Play a short sound when your message is sent", props.locale),
+        SettingToggle::OutgoingSound,
+        cx,
+        on_action,
+    ));
+    children.push(divider(theme).into_any_element());
+    children.push(nav_row(
+        props,
+        "settings-notifications-test",
+        Icon::Bell,
+        label("notifications.test", "Send a test notification", props.locale),
+        String::new(),
+        SettingsAction::SendTestNotification,
+        cx,
+        on_action,
+    ));
+    children.push(
         prose(
             theme,
             label("notifications.permission_note", "If notifications do not appear, check that whatNext is allowed to send notifications in your device settings.", props.locale),
         )
         .into_any_element(),
-    ])
+    );
+    div().flex().flex_col().children(children)
+}
+
+/// One category page: the category switch alone, titled
+/// Show notifications over its caption, the egui page.
+/// The switch is the same state the row state word
+/// reads.
+fn notification_category_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    kind: NotifyCategory,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    div().flex().flex_col().child(switch_row(
+        props,
+        kind.switch_id(),
+        label("notifications.show", "Show notifications", props.locale),
+        label(kind.caption_key(), kind.caption(), props.locale),
+        kind.toggle(),
+        cx,
+        on_action,
+    ))
 }
 
 // ----------------------------------------------------------------
@@ -8394,6 +8513,63 @@ mod tests {
         assert!(state.apply(SettingsAction::CancelAppLockSetup));
         assert_eq!(state.app_lock_stage, AppLockStage::Idle);
         assert!(state.app_lock_enabled, "cancel keeps the standing state");
+    }
+
+    #[test]
+    fn notifications_page_matches_the_egui_anatomy() {
+        // The egui page whole: four category rows in
+        // Messages, Groups, Status, Calls order drilling
+        // into one-switch pages, preview before sound
+        // before outgoing sound, and no master switch or
+        // section label above them. The defaults are the
+        // egui defaults, status and preview resting off.
+        let titles: Vec<&str> = NotifyCategory::ALL.iter().map(|kind| kind.title()).collect();
+        assert_eq!(titles, ["Messages", "Groups", "Status", "Calls"]);
+        let state = SettingsDeepState::default();
+        assert!(state.notify_messages && state.notify_groups && state.notify_calls);
+        assert!(!state.notify_status && !state.notification_preview && !state.outgoing_sound);
+        assert!(state.notification_sound);
+        for kind in NotifyCategory::ALL {
+            let page = SettingsPage::NotificationCategory(kind);
+            assert_eq!(page.parent(), Some(SettingsPage::Notifications));
+            assert_eq!(page.title(), kind.title());
+            assert_eq!(page.title_key(), kind.title_key());
+        }
+        // Drilling in and back lands on the home page,
+        // and the category switch flips only its own
+        // category.
+        let mut state = SettingsDeepState { page: SettingsPage::Notifications, ..state };
+        let status_page = SettingsPage::NotificationCategory(NotifyCategory::Status);
+        assert!(state.apply(SettingsAction::OpenPage(status_page)));
+        assert!(state.apply(SettingsAction::Toggle(NotifyCategory::Status.toggle())));
+        assert!(state.notify_status);
+        assert!(state.notify_messages && state.notify_groups && state.notify_calls);
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Notifications);
+        // The home body paints no invented chrome and
+        // keeps the egui switch order; the sound switch
+        // stands once, on the home page only.
+        let src = include_str!("settings_deep.rs");
+        let home_start = src.find("fn notifications_body").expect("home body");
+        let home_end = home_start
+            + src[home_start..].find("fn notification_category_body").expect("category body");
+        let home = &src[home_start..home_end];
+        assert!(!home.contains(concat!("notifications", ".notify_about")));
+        assert!(!home.contains(concat!("notifications", ".sound_preview")));
+        assert!(!home.contains(concat!("notifications", ".show_caption")));
+        let order = [
+            "settings-notifications-preview",
+            "settings-notifications-sound",
+            "settings-notifications-outgoing",
+            "settings-notifications-test",
+        ];
+        let positions: Vec<usize> =
+            order.iter().map(|id| home.find(id).expect("row stands")).collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui row order");
+        assert_eq!(src.matches(concat!("notifications", ".sound\"")).count(), 1);
+        // Storage keeps its drill: manage stands under
+        // Storage and data, never at the root.
+        assert_eq!(SettingsPage::ManageStorage.parent(), Some(SettingsPage::Storage));
     }
 
     #[test]
