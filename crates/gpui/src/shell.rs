@@ -6585,6 +6585,29 @@ impl Shell {
             cx.notify();
             return;
         }
+        // A locked chat opens only through the folder
+        // gate, whichever door named it: a notification
+        // click or a search hit routes to the gate
+        // instead of around it, and nothing marks read
+        // before the code passes.
+        if self
+            .model()
+            .chat(id)
+            .is_some_and(|chat| rowmenu::locked_gate_required(chat, self.folder_unlocked))
+        {
+            self.open_locked_chat(id, cx);
+            return;
+        }
+        // Opening an ordinary chat leaves the locked
+        // context: the folder re-locks, so the next
+        // locked open asks for the code again.
+        if let Some(unlock_stands) = self
+            .model()
+            .chat(id)
+            .map(|chat| rowmenu::folder_unlock_after_open(chat, self.folder_unlocked))
+        {
+            self.folder_unlocked = unlock_stands;
+        }
         // A take belongs to the chat it was recorded
         // in; switching cancels it, and an armed edit
         // never crosses chats either.
@@ -6669,6 +6692,13 @@ impl Shell {
     /// page, the desktop close's rule one pane over.
     /// The album stands with its chat for the return.
     fn back_to_chat_list(&mut self) {
+        // Leaving a locked conversation for the list
+        // re-locks the folder: returning to it asks for
+        // the code again instead of riding the unlock
+        // that revealed it once.
+        if self.open_chat.is_some_and(|id| self.model().chat(id).is_some_and(|chat| chat.locked)) {
+            self.folder_unlocked = false;
+        }
         self.leave_conversation_stops(chat_list::FOCUS_LIST);
         self.mobile_page = MobilePage::Panel;
         self.release_unpainted_standing_state();
@@ -6676,6 +6706,9 @@ impl Shell {
     }
 
     fn close_conversation(&mut self, cx: &mut Context<Self>) {
+        // Closing the conversation ends the locked
+        // context with it, the folder gate's rule.
+        self.folder_unlocked = false;
         if self.recording.is_some() {
             self.cancel_recording(cx);
         }
@@ -8382,9 +8415,15 @@ impl Shell {
             return;
         }
         // A channel carries no row menu: it lives in the
-        // Channels list, never the chat list.
+        // Channels list, never the chat list. A locked
+        // chat carries none while the folder stands
+        // locked either: clear, delete and mark unread
+        // stay behind the gate even for a stale row.
         if self.chat_selection.is_some()
-            || self.model().chat(id).is_none_or(|chat| chat.is_channel())
+            || self
+                .model()
+                .chat(id)
+                .is_none_or(|chat| !rowmenu::row_menu_allowed(chat, self.folder_unlocked))
         {
             return;
         }
@@ -8685,8 +8724,15 @@ impl Shell {
     ) {
         // The chat may have left the roster under the
         // open menu; a pick for a gone chat dispatches
-        // nothing.
-        let Some(prior_archived) = self.model().chat(id).map(|chat| chat.archived) else {
+        // nothing. A chat that locked under the menu
+        // dispatches nothing either while the folder
+        // stands locked.
+        let Some(prior_archived) = self
+            .model()
+            .chat(id)
+            .filter(|chat| rowmenu::row_menu_allowed(chat, self.folder_unlocked))
+            .map(|chat| chat.archived)
+        else {
             return;
         };
         let result = match row {
@@ -8962,8 +9008,9 @@ impl Shell {
         let name = chat.name.clone();
         let action = make(id);
         // Clear and delete never name a channel, however
-        // the confirm was reached.
-        if chat.is_channel()
+        // the confirm was reached, and never a locked
+        // chat while its folder stands locked.
+        if (chat.is_channel() || rowmenu::locked_gate_required(chat, self.folder_unlocked))
             && matches!(action, ConfirmAction::ClearChat(_) | ConfirmAction::DeleteChat(_))
         {
             return;
@@ -9606,7 +9653,10 @@ impl Shell {
                 }
             }
             ChatListAction::ToggleSelect(id) => {
-                if self.model().chat(id).is_some_and(|chat| chat.is_channel()) {
+                // Channels and locked chats stand in no
+                // ordinary list, so Select chats picks
+                // neither, however the pick was named.
+                if self.model().chat(id).is_some_and(|chat| chat.is_channel() || chat.locked) {
                     return;
                 }
                 self.chat_list_state.focused = Some(id);
