@@ -573,13 +573,57 @@ pub struct MessageRow {
     pub channel_post: bool,
 }
 
-/// One row of the conversation stream. Date chips and the
-/// encryption notice are rows, not stored messages, exactly like
-/// the native stream renders them.
+/// Where the conversation's unread divider sits: a snapshot
+/// taken when a chat is opened. `count` is the unread count at
+/// open time and `first_unread_id` the earliest message of the
+/// trailing unread run. Snapshotting keeps the divider fixed in
+/// place while opening clears the live badge underneath it, the
+/// egui `UnreadDivider` whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnreadDivider {
+    /// Unread count at the moment the chat was opened.
+    pub count: u32,
+    /// The message the divider is painted above.
+    pub first_unread_id: MessageId,
+}
+
+/// Computes the unread divider for a conversation being opened:
+/// walking from the newest message backwards over incoming
+/// messages, the divider belongs above the earliest of the last
+/// `unread` of them. `None` when nothing is unread, or when the
+/// loaded history holds no incoming message to anchor to, the
+/// egui `unread_divider_for` whole (official notices never
+/// consume the count).
+#[must_use]
+pub fn unread_divider_for(unread: u32, messages: &[&Message]) -> Option<UnreadDivider> {
+    if unread == 0 {
+        return None;
+    }
+    let mut remaining = unread;
+    let mut first = None;
+    for message in messages.iter().rev() {
+        if remaining == 0 {
+            break;
+        }
+        if !message.is_outgoing() && message.kind != MessageKind::Notice {
+            first = Some(message.id);
+            remaining -= 1;
+        }
+    }
+    first.map(|first_unread_id| UnreadDivider { count: unread, first_unread_id })
+}
+
+/// One row of the conversation stream. Date chips, the unread
+/// divider and the encryption notice are rows, not stored
+/// messages, exactly like the native stream renders them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConversationRow {
     /// Centered day separator ("Today", "Yesterday", ...).
     DateChip(String),
+    /// The unread divider above the first unread message,
+    /// carrying the unread count as it stood when the chat
+    /// was opened.
+    UnreadDivider(u32),
     /// The end-to-end encryption notice card.
     EncryptionNotice,
     /// A participant bubble.
@@ -605,7 +649,10 @@ impl ConversationRow {
         match self {
             Self::Message(row) => vec![row],
             Self::Album(items) => items.iter().collect(),
-            Self::DateChip(_) | Self::EncryptionNotice | Self::Typing(_) => Vec::new(),
+            Self::DateChip(_)
+            | Self::UnreadDivider(_)
+            | Self::EncryptionNotice
+            | Self::Typing(_) => Vec::new(),
         }
     }
 
@@ -628,13 +675,18 @@ pub fn build_rows(
     now_minutes: i64,
     typing: Option<&str>,
 ) -> Vec<ConversationRow> {
-    build_rows_localized(chat, messages, now_minutes, typing, Locale::default())
+    build_rows_localized(chat, messages, now_minutes, typing, Locale::default(), None)
 }
 
 /// [`build_rows`] in the caller's locale: day chips and the
 /// quoted-sender name resolve through `i18n` for `locale`. Pass
 /// the same locale to [`Conversation::with_locale`] so the
-/// snapshot and the pane agree.
+/// snapshot and the pane agree. `divider` is the unread
+/// snapshot the shell took when the chat opened
+/// ([`unread_divider_for`]); the row lands above its anchor
+/// message and breaks the sender run there, the egui stream
+/// rule, so a badge clearing or a message landing mid-view
+/// never moves it.
 #[must_use]
 pub fn build_rows_localized(
     chat: &Chat,
@@ -642,6 +694,7 @@ pub fn build_rows_localized(
     now_minutes: i64,
     typing: Option<&str>,
     locale: Locale,
+    divider: Option<UnreadDivider>,
 ) -> Vec<ConversationRow> {
     let mut rows = Vec::with_capacity(messages.len() + 2);
     let mut last_day: Option<i64> = None;
@@ -662,12 +715,15 @@ pub fn build_rows_localized(
     let make_row = |index: usize, message: &Message| -> MessageRow {
         let day = message.sent_at.div_euclid(24 * 60);
         let participant = message.kind != MessageKind::Notice;
-        let first_in_run = !participant || index == 0 || {
-            let prev = messages[index - 1];
-            prev.kind == MessageKind::Notice
-                || prev.sender != message.sender
-                || prev.sent_at.div_euclid(24 * 60) != day
-        };
+        let first_in_run = !participant
+            || index == 0
+            || divider.is_some_and(|divider| divider.first_unread_id == message.id)
+            || {
+                let prev = messages[index - 1];
+                prev.kind == MessageKind::Notice
+                    || prev.sender != message.sender
+                    || prev.sent_at.div_euclid(24 * 60) != day
+            };
         let sender_name = match (&message.sender, chat.is_group(), first_in_run, participant) {
             (Sender::Other(name), true, true, true) => Some(name.clone()),
             _ => None,
@@ -683,6 +739,7 @@ pub fn build_rows_localized(
             next.kind == MessageKind::Notice
                 || next.sender != message.sender
                 || next.sent_at.div_euclid(24 * 60) != day
+                || divider.is_some_and(|divider| divider.first_unread_id == next.id)
         });
         let quote = message.reply_to.map(|id| resolve_quote(messages, message, id, locale));
         MessageRow {
@@ -731,6 +788,17 @@ pub fn build_rows_localized(
         // grid card; the run is consumed in one step,
         // the egui stream rule.
         let run = album_run_len(messages, index);
+        // The unread divider stands above its anchor
+        // message, under any day chip or notice the same
+        // message opened with, the egui stream order. An
+        // anchor inside an album run stands above the
+        // whole grid card, which is where the run's first
+        // unread photo paints.
+        if let Some(divider) = divider.filter(|divider| {
+            messages[index..index + run].iter().any(|message| message.id == divider.first_unread_id)
+        }) {
+            rows.push(ConversationRow::UnreadDivider(divider.count));
+        }
         if run >= 2 {
             let items = (index..index + run).map(|i| make_row(i, messages[i])).collect();
             rows.push(ConversationRow::Album(items));
@@ -1774,6 +1842,9 @@ fn row_element<T: 'static>(
 ) -> Div {
     match row {
         ConversationRow::DateChip(label) => system_row(theme, room.margin, date_chip(theme, label)),
+        ConversationRow::UnreadDivider(count) => {
+            unread_divider_row(theme, room.margin, *count, locale)
+        }
         ConversationRow::EncryptionNotice => {
             let body = i18n::t("conversation.encryption_notice", locale);
             let mut card = encryption_card(theme, locale, room);
@@ -1813,8 +1884,16 @@ fn system_row(theme: Theme, margin: f32, chip: impl IntoElement) -> Div {
 
 /// Day separator: the small solid pill of the system family.
 fn date_chip(theme: Theme, label: &str) -> Div {
+    system_chip(theme, label, theme.colors.text_secondary)
+}
+
+/// The system family's small solid pill in one ink: the date
+/// chip in the secondary tone, the unread divider's pill in
+/// the accent, the egui `paint_system_pill` date surface.
+fn system_chip(theme: Theme, label: &str, ink: crate::theme::Color) -> Div {
     let colors = theme.colors;
     div()
+        .flex_none()
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s1_5))
         .rounded(px(theme.radius.micro))
@@ -1822,9 +1901,32 @@ fn date_chip(theme: Theme, label: &str) -> Div {
         .border_color(colors.border.gpui())
         .bg(colors.bg_panel_alt.gpui())
         .shadow_sm()
-        .text_color(colors.text_secondary.gpui())
+        .text_color(ink.gpui())
         .text_size(px(theme.type_scale.caption))
         .child(label.to_owned())
+}
+
+/// The unread divider: a hairline across the stream with the
+/// system pill in the middle carrying the unread count as it
+/// was when the chat was opened, its label the catalog pair
+/// the badge already speaks. Only the accent text and the
+/// hairline are the divider's own, the egui
+/// `unread_divider_row` whole: a 28 pt row, the line through
+/// its centre behind the pill.
+fn unread_divider_row(theme: Theme, margin: f32, count: u32, locale: Locale) -> Div {
+    let colors = theme.colors;
+    let label = a11y::unread_badge_label(count, locale).unwrap_or_default();
+    let hairline = || div().flex_1().h(px(1.0)).bg(colors.border.gpui());
+    div().w_full().flex().items_center().px(px(margin)).pt(px(theme.spacing.s3)).child(
+        div()
+            .flex_1()
+            .h(px(28.0))
+            .flex()
+            .items_center()
+            .child(hairline())
+            .child(system_chip(theme, &label, colors.accent))
+            .child(hairline()),
+    )
 }
 
 /// The synthetic encryption notice at the head of
@@ -4870,6 +4972,82 @@ mod tests {
         assert_eq!(wash.hex, 0x21_c063);
         assert_eq!(wash.alpha, 36);
         assert_eq!(SELECTION_OVERLAY_EXPAND, 3.0);
+    }
+
+    #[test]
+    fn unread_divider_sits_above_the_first_unread_incoming() {
+        // History: mine, theirs, mine, theirs, theirs,
+        // then a notice. With two unread the divider
+        // belongs above the earlier of the last two
+        // incoming messages; my own messages and the
+        // notice do not consume the count, the egui
+        // snapshot rule.
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let theirs = |id: u64, sent_at: i64| {
+            let mut message = Message::outgoing(id, 1, "hi", sent_at);
+            message.sender = Sender::Other("Ana".to_owned());
+            message
+        };
+        let mut notice = Message::outgoing(6, 1, "notice", 105);
+        notice.kind = MessageKind::Notice;
+        notice.notice = Some(NoticeKind::Business);
+        let messages = [
+            Message::outgoing(1, 1, "a", 100),
+            theirs(2, 101),
+            Message::outgoing(3, 1, "c", 102),
+            theirs(4, 103),
+            theirs(5, 104),
+            notice,
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let divider = unread_divider_for(2, &refs).expect("two unread anchor a divider");
+        assert_eq!(divider.count, 2);
+        assert_eq!(divider.first_unread_id, MessageId(4));
+        let divider = unread_divider_for(3, &refs).expect("three unread reach further back");
+        assert_eq!(divider.first_unread_id, MessageId(2));
+        assert!(unread_divider_for(0, &refs).is_none());
+        assert!(unread_divider_for(1, &refs[..1]).is_none());
+
+        // The row lands directly above its anchor and
+        // breaks the sender run there: the anchor opens
+        // a run and the bubble before it closes one,
+        // even from the same sender on the same day.
+        let same_sender = [theirs(1, 100), theirs(2, 101), theirs(3, 102)];
+        let refs: Vec<&Message> = same_sender.iter().collect();
+        let divider = unread_divider_for(1, &refs).expect("one unread anchors");
+        let rows = build_rows_localized(&chat, &refs, 200, None, Locale::En, Some(divider));
+        let at = rows
+            .iter()
+            .position(|row| *row == ConversationRow::UnreadDivider(1))
+            .expect("the divider row stands");
+        assert!(matches!(
+            &rows[at + 1],
+            ConversationRow::Message(row)
+                if row.message.id == MessageId(3) && row.first_in_run
+        ));
+        // The pill label is the catalog pair, singular
+        // and plural, in the pane locale.
+        assert_eq!(a11y::unread_badge_label(1, Locale::En).as_deref(), Some("1 unread message"));
+        assert_eq!(a11y::unread_badge_label(2, Locale::En).as_deref(), Some("2 unread messages"));
+
+        // An anchor inside an album run stands the
+        // divider above the whole grid card instead of
+        // dropping it.
+        let album = [
+            photo(1, Sender::Other("Ana".to_owned()), 100),
+            photo(2, Sender::Other("Ana".to_owned()), 101),
+            photo(3, Sender::Other("Ana".to_owned()), 102),
+        ];
+        let refs: Vec<&Message> = album.iter().collect();
+        let divider = unread_divider_for(2, &refs).expect("two unread photos anchor");
+        assert_eq!(divider.first_unread_id, MessageId(2));
+        let rows = build_rows_localized(&chat, &refs, 200, None, Locale::En, Some(divider));
+        let at = rows
+            .iter()
+            .position(|row| *row == ConversationRow::UnreadDivider(2))
+            .expect("the divider stands over the album");
+        assert!(matches!(&rows[at + 1], ConversationRow::Album(items) if items.len() == 3));
     }
 
     #[test]
