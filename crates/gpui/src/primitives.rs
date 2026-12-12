@@ -35,7 +35,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    canvas, div, prelude::*, px, Bounds, Context, Div, MouseButton, Pixels, ScrollHandle, Stateful,
+    canvas, div, prelude::*, px, AnyView, App, Bounds, Context, Div, MouseButton, Pixels,
+    ScrollHandle, Stateful, Window,
 };
 
 use crate::a11y::{self, A11y, Axis, NumericValue};
@@ -1980,6 +1981,32 @@ pub fn tooltip(theme: Theme, text: &str) -> Div {
         .text_color(theme.colors.text_primary.gpui())
         .text_size(px(theme.type_scale.caption))
         .child(text.to_string())
+}
+
+/// The tooltip bubble as the view GPUI's built-in `tooltip`
+/// builder expects: the caller hands the returned closure to
+/// a stateful element and sets [`TOOLTIP_DELAY`] through
+/// `tooltip_show_delay`, so hover timing and placement stay
+/// GPUI's while the bubble itself paints the shared surface.
+pub fn tooltip_view(
+    theme: Theme,
+    text: impl Into<String>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text = text.into();
+    move |_window, cx| cx.new(|_| TooltipView { theme, text: text.clone() }).into()
+}
+
+/// One standing tooltip bubble; a fresh view per show, so no
+/// state outlives the hover that raised it.
+struct TooltipView {
+    theme: Theme,
+    text: String,
+}
+
+impl Render for TooltipView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        tooltip(self.theme, &self.text)
+    }
 }
 
 /// The standing toast, centered in a full-width bar the caller

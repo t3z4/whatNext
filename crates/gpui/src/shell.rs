@@ -1672,6 +1672,15 @@ fn bottom_items() -> Vec<NavItem> {
     items
 }
 
+/// The hover tooltip a rail stop answers with: the plain
+/// label alone, never the badge wording the accessible name
+/// carries (the egui `rail_button` rule, whose hover text is
+/// the label while its widget info names the count or dot).
+/// The bottom bar paints its labels, so it needs no tooltip.
+fn rail_tooltip(item: NavItem, locale: Locale) -> &'static str {
+    item.label(locale)
+}
+
 /// The marker a nav stop paints at its icon's top right:
 /// the unread count pill, the plain new-content dot, or
 /// nothing. The native language is one or the other, never
@@ -23261,6 +23270,7 @@ impl Shell {
             NAV_ITEMS.iter().map(|item| self.nav_button(theme, *item, cx)).collect();
         let lower: Vec<_> =
             RAIL_LOWER.iter().map(|item| self.nav_button(theme, *item, cx)).collect();
+        let account_label = self.label("nav.account", "Account");
         div()
             .w(px(theme.layout.rail))
             .h_full()
@@ -23275,7 +23285,7 @@ impl Shell {
             .child(div().flex_1())
             .children(lower)
             .child(
-                a11y::disclosure_button(self.label("nav.account", "Account"), self.account_open)
+                a11y::disclosure_button(account_label, self.account_open)
                     .with_accessibility_id("nav-profile")
                     .apply(div().id("nav-profile"))
                     .size(px(40.0))
@@ -23285,6 +23295,8 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
+                    .tooltip(primitives::tooltip_view(theme, account_label))
+                    .tooltip_show_delay(primitives::TOOLTIP_DELAY)
                     .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
                     .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
                         disc.border_2().border_color(colors.focus_ring.gpui())
@@ -23359,6 +23371,8 @@ impl Shell {
             .when(active, |button| button.bg(disc.gpui()))
             .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
             .cursor_pointer()
+            .tooltip(primitives::tooltip_view(theme, rail_tooltip(item, self.locale)))
+            .tooltip_show_delay(primitives::TOOLTIP_DELAY)
             .hover(move |style| style.bg(hover.gpui()))
             .child(glyph)
             .when(matches!(marker, NavMarker::Count(_)), |button| {
@@ -37654,6 +37668,36 @@ mod tests {
         // The phone order, exactly four tabs; Settings is
         // not a tab and Meta AI stays on the rail.
         assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
+    }
+
+    #[test]
+    fn rail_stops_answer_hover_with_the_plain_label() {
+        // Every icon-only rail stop, top and lower set alike,
+        // names itself on hover with the plain label, never
+        // the badge wording; the profile avatar beside them
+        // resolves its account label in both locales.
+        let tips: Vec<&str> = NAV_ITEMS
+            .iter()
+            .chain(RAIL_LOWER)
+            .map(|item| rail_tooltip(*item, Locale::En))
+            .collect();
+        assert_eq!(
+            tips,
+            [
+                "Chats",
+                "Calls",
+                "Updates",
+                "Channels",
+                "Communities",
+                "Meta AI",
+                "Update",
+                "Bug center",
+            ]
+        );
+        for item in NAV_ITEMS.iter().chain(RAIL_LOWER) {
+            assert!(!rail_tooltip(*item, Locale::Id).is_empty(), "{}", item.id);
+        }
+        assert_eq!(primitives::TOOLTIP_DELAY, Duration::from_millis(500));
     }
 
     #[test]

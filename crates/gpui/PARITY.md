@@ -10134,3 +10134,43 @@ report at `missing_tiles=0` in both. A fourth fix
   it re-proven by this gate, which proves the seams
   only; native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and macOS.
+- Batch 33 shell lane (branch `feat/gpui-shell33-tooltip`
+  over batch 32 `cbb90e0`). The shell geometry audited
+  clean against the measured native contract and the egui
+  rules: the 64 pt rail, the list panel fixed at 440 pt
+  and yielding only beside the conversation floor, the
+  drawer as a push column that wraps the conversation
+  narrower and overlays only under the conversation
+  minimum, and the bottom bar only in the true 9:16
+  portrait mode (480x800 stays wide and keeps the rail).
+  The one gap proven in code: the icon-only rail stops
+  answered hover with nothing, where the egui
+  `rail_button` and the profile entry both paint their
+  plain label as hover text, the badge wording riding
+  only the accessible name. Every rail stop, top and
+  lower set alike, and the profile avatar now carry that
+  plain label through GPUI's built-in tooltip at the
+  shared 500 ms delay, the bubble painting the
+  primitives tooltip surface; the bottom bar paints its
+  labels and takes no tooltip. One new test locks every
+  stop's plain label in the source locale, a non-empty
+  label in the second locale, and the delay. No new UI
+  wording, so the i18n pins stand. Gate on the lane box
+  (folk-shell33-tooltip, popular-warthog-39311, rust
+  large aarch64, https clone of `gpui` reset to the base
+  plus the lane patch, patch sha256
+  897fb53e75fd314053b0e6d4a658df37b512a72c16acd552db03e01d7d6c08d8
+  identical local and box, system link libraries
+  installed on the box, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  896 gpui-app tests passed in the default configuration
+  and 929 with `headless-shots` (0 failed in both; 1
+  ignored capture with the feature, 2 ignored doc tests
+  in both). No capture run: the tooltip paints only
+  under a resting pointer, which no headless shot
+  stands. Still UNVERIFIED: the tooltip paint, delay
+  and placement live in a real window, native-reference
+  pixel pairs for the rail and bottom bar, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS.
