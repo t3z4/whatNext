@@ -1306,16 +1306,24 @@ pub fn label_error_text(key: &str, locale: Locale) -> &'static str {
 #[must_use]
 pub fn validation_error_text(key: &'static str, locale: Locale) -> &'static str {
     match key {
-        "business.own_name_empty" => text("business.own_name_empty", locale, "The business name cannot be empty."),
-        "business.own_email_invalid" => {
-            text("business.own_email_invalid", locale, "Enter one email address, for example shop@example.com.")
+        "business.own_name_empty" => {
+            text("business.own_name_empty", locale, "The business name cannot be empty.")
         }
-        "business.own_website_invalid" => {
-            text("business.own_website_invalid", locale, "Enter a website address, for example example.com.")
-        }
-        "business.own_hours_invalid" => {
-            text("business.own_hours_invalid", locale, "Opening hours need times as HH:MM, for example 09:00 and 17:00.")
-        }
+        "business.own_email_invalid" => text(
+            "business.own_email_invalid",
+            locale,
+            "Enter one email address, for example shop@example.com.",
+        ),
+        "business.own_website_invalid" => text(
+            "business.own_website_invalid",
+            locale,
+            "Enter a website address, for example example.com.",
+        ),
+        "business.own_hours_invalid" => text(
+            "business.own_hours_invalid",
+            locale,
+            "Opening hours need times as HH:MM, for example 09:00 and 17:00.",
+        ),
         other => other,
     }
 }
