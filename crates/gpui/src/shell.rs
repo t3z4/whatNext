@@ -198,7 +198,7 @@ use crate::platform::{
 };
 use crate::primitives::{
     self, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState, NavKey, ToastKind,
-    ToastState,
+    ToastState, TooltipState,
 };
 use crate::rowmenu::{
     self, BulkAction, ChatSelection, KebabRow, MuteChoice, PendingBusy, RowMenuRow,
@@ -2928,6 +2928,11 @@ pub struct Shell {
     toasts: ToastState,
     toast_undo: Option<Undo>,
     toast_timer: Option<Task<()>>,
+    /// The rail tooltip timing across neighbouring stops:
+    /// stillness delay, then the grace handover the egui
+    /// interaction contract keeps.
+    rail_tooltip: TooltipState,
+    rail_tooltip_timer: Option<Task<()>>,
     emoji_open: bool,
     /// The create channel name field's emoji picker
     /// stands open (the egui create page's emoji button;
@@ -3332,6 +3337,8 @@ impl Shell {
             toasts: ToastState::new(),
             toast_undo: None,
             toast_timer: None,
+            rail_tooltip: TooltipState::new(),
+            rail_tooltip_timer: None,
             emoji_open: false,
             channels_emoji_open: false,
             channel_create_picture: None,
@@ -4062,6 +4069,8 @@ impl Shell {
         self.toasts = ToastState::new();
         self.toast_undo = None;
         self.toast_timer = None;
+        self.rail_tooltip.clear();
+        self.rail_tooltip_timer = None;
         self.emoji_open = false;
         self.channels_emoji_open = false;
         self.channel_create_picture = None;
@@ -7312,13 +7321,17 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let action_label = undo.map(|_| i18n::t("editor.undo", self.locale).to_owned());
-        self.toasts.push(kind, text, action_label, self.now_ms());
+        let created_ms = self.now_ms();
+        self.toasts.push(kind, text, action_label, created_ms);
         self.toast_undo = undo;
         // Wake once at the TTL so the toast dismisses itself
-        // even if nothing else redraws; a busy toast never
-        // expires and needs no timer.
-        self.toast_timer = kind.ttl().map(|ttl| {
-            cx.spawn(async move |this, cx| {
+        // even if nothing else redraws. A busy toast never
+        // expires; instead its spinner wakes on the shared
+        // repaint cadence while it stands and animation is
+        // on, the egui timed wake, and the loop ends with
+        // the card it belongs to.
+        self.toast_timer = match kind.ttl() {
+            Some(ttl) => Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(ttl + Duration::from_millis(50)).await;
                 this.update(cx, |shell, cx| {
                     if shell.toasts.tick(shell.now_ms()) {
@@ -7327,8 +7340,26 @@ impl Shell {
                     }
                 })
                 .ok();
-            })
-        });
+            })),
+            None if self.settings_state.animations => Some(cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(primitives::SPINNER_REPAINT).await;
+                let keep = this
+                    .update(cx, |shell, cx| {
+                        let standing = shell.toasts.current().is_some_and(|toast| {
+                            toast.kind == ToastKind::Busy && toast.created_ms == created_ms
+                        });
+                        if standing {
+                            cx.notify();
+                        }
+                        standing
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            })),
+            None => None,
+        };
         cx.notify();
     }
 
@@ -23821,6 +23852,76 @@ impl Shell {
         }
     }
 
+    /// One rail stop's hover edge for the shared tooltip
+    /// timing: entering arms the stillness wake, leaving
+    /// closes the bubble and leaves the grace window for
+    /// the neighbour, the egui interaction contract.
+    fn rail_tooltip_hover(&mut self, id: &'static str, hovered: bool, cx: &mut Context<Self>) {
+        let now_ms = self.now_ms();
+        if hovered {
+            self.rail_tooltip.enter(id, now_ms);
+            self.arm_rail_tooltip_timer(cx);
+        } else {
+            self.rail_tooltip.leave(id, now_ms);
+        }
+        cx.notify();
+    }
+
+    /// Pointer movement inside a rail stop restarts the
+    /// stillness clock while its bubble is pending, so
+    /// the bubble waits for the pointer to settle.
+    fn rail_tooltip_move(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.rail_tooltip.move_within(id, self.now_ms());
+        self.arm_rail_tooltip_timer(cx);
+    }
+
+    /// Wake when the pending rail bubble comes due; the
+    /// loop re-reads the deadline after each wake, so a
+    /// stillness restart moves the wake with it, and it
+    /// ends once the bubble stands or the hover leaves.
+    fn arm_rail_tooltip_timer(&mut self, cx: &mut Context<Self>) {
+        if self.rail_tooltip_timer.is_some() || self.rail_tooltip.pending_deadline_ms().is_none() {
+            return;
+        }
+        self.rail_tooltip_timer = Some(cx.spawn(async move |this, cx| loop {
+            let wait = this
+                .update(cx, |shell, _cx| {
+                    shell.rail_tooltip.pending_deadline_ms().map(|deadline| {
+                        Duration::from_millis(deadline.saturating_sub(shell.now_ms()))
+                    })
+                })
+                .ok()
+                .flatten();
+            let Some(wait) = wait else {
+                this.update(cx, |shell, _cx| shell.rail_tooltip_timer = None).ok();
+                break;
+            };
+            cx.background_executor().timer(wait).await;
+            let shown = this
+                .update(cx, |shell, cx| {
+                    let shown = shell.rail_tooltip.visible_target(shell.now_ms()).is_some();
+                    if shown {
+                        cx.notify();
+                    }
+                    shown
+                })
+                .unwrap_or(false);
+            if shown {
+                this.update(cx, |shell, _cx| shell.rail_tooltip_timer = None).ok();
+                break;
+            }
+        }));
+    }
+
+    /// The standing rail bubble, deferred over the panel
+    /// beside its stop: the shared tooltip surface at the
+    /// seat's right edge, centred on the stop.
+    fn rail_tooltip_bubble(theme: Theme, label: &str) -> gpui::AnyElement {
+        deferred(primitives::tooltip(theme, label).absolute().left(px(48.0)).top(px(4.0)))
+            .with_priority(1)
+            .into_any_element()
+    }
+
     /// The 64 pt rail: the top set in native order, the
     /// lower set (Update, Bug center) above the profile
     /// avatar at the foot. No Settings gear, matching
@@ -23848,6 +23949,7 @@ impl Shell {
                 a11y::disclosure_button(self.label("nav.account", "Account"), self.account_open)
                     .with_accessibility_id("nav-profile")
                     .apply(div().id("nav-profile"))
+                    .relative()
                     .size(px(40.0))
                     .flex_none()
                     .rounded_full()
@@ -23855,9 +23957,24 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .tooltip(primitives::tooltip_view(theme, self.label("nav.account", "Account")))
-                    .tooltip_show_delay(primitives::TOOLTIP_DELAY)
+                    .on_hover(cx.listener(|shell, hovered: &bool, _window, cx| {
+                        shell.rail_tooltip_hover("nav-profile", *hovered, cx);
+                    }))
+                    .on_mouse_move(cx.listener(
+                        |shell, _event: &gpui::MouseMoveEvent, _window, cx| {
+                            shell.rail_tooltip_move("nav-profile", cx);
+                        },
+                    ))
                     .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
+                    .when(
+                        self.rail_tooltip.visible_target(self.now_ms()) == Some("nav-profile"),
+                        |disc| {
+                            disc.child(Self::rail_tooltip_bubble(
+                                theme,
+                                self.label("nav.account", "Account"),
+                            ))
+                        },
+                    )
                     .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
                         disc.border_2().border_color(colors.focus_ring.gpui())
                     })
@@ -23915,6 +24032,8 @@ impl Shell {
         let hover =
             if active { disc.mix(Color::opaque(0xff_ffff), 0.12) } else { colors.bg_panel_alt };
         let ink = if active { colors.text_primary } else { colors.text_secondary };
+        let tip_label = rail_tooltip(item, self.locale);
+        let tip_shown = self.rail_tooltip.visible_target(self.now_ms()) == Some(item.id);
         let glyph = if item.target == NavTarget::MetaAi {
             icons::element_meta_ai(icons::SIZE_TAB)
         } else {
@@ -23931,9 +24050,14 @@ impl Shell {
             .when(active, |button| button.bg(disc.gpui()))
             .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
             .cursor_pointer()
-            .tooltip(primitives::tooltip_view(theme, rail_tooltip(item, self.locale)))
-            .tooltip_show_delay(primitives::TOOLTIP_DELAY)
+            .on_hover(cx.listener(move |shell, hovered: &bool, _window, cx| {
+                shell.rail_tooltip_hover(item.id, *hovered, cx);
+            }))
+            .on_mouse_move(cx.listener(move |shell, _event: &gpui::MouseMoveEvent, _window, cx| {
+                shell.rail_tooltip_move(item.id, cx);
+            }))
             .hover(move |style| style.bg(hover.gpui()))
+            .when(tip_shown, |button| button.child(Self::rail_tooltip_bubble(theme, tip_label)))
             .child(glyph)
             .when(matches!(marker, NavMarker::Count(_)), |button| {
                 let NavMarker::Count(count) = marker else { return button };
@@ -27099,8 +27223,12 @@ impl Shell {
                 primitives::toast(
                     theme,
                     &toast,
-                    i18n::t("common.close", self.locale),
-                    self.focus_stop.as_deref(),
+                    primitives::ToastPaint {
+                        close_label: i18n::t("common.close", self.locale),
+                        focused_stop: self.focus_stop.as_deref(),
+                        now_ms: self.now_ms(),
+                        animated: self.settings_state.animations,
+                    },
                     cx,
                     Self::on_toast_action,
                     Self::on_toast_close,

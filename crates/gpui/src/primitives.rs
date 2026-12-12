@@ -35,8 +35,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    canvas, div, prelude::*, px, AnyView, App, Bounds, Context, Div, MouseButton, Pixels,
-    ScrollHandle, Stateful, Window,
+    canvas, div, point, prelude::*, px, AnyElement, Bounds, Context, Div, MouseButton, PathBuilder,
+    Pixels, ScrollHandle, Stateful,
 };
 
 use crate::a11y::{self, A11y, Axis, NumericValue};
@@ -818,64 +818,95 @@ pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 /// How long a shown tooltip survives crossing to a neighbour.
 pub const TOOLTIP_GRACE: Duration = Duration::from_millis(200);
 
-/// Tooltip timing state, driven by the caller's clock in
-/// milliseconds. GPUI's built-in `tooltip` on a stateful element
-/// is the preferred integration; this state exists for surfaces
-/// that paint their own bubble and must keep the native rhythm:
-/// show only when still for [`TOOLTIP_DELAY`], then follow
-/// across neighbouring controls inside [`TOOLTIP_GRACE`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Tooltip timing state across neighbouring controls,
+/// driven by the caller's clock in milliseconds, porting
+/// the egui interaction contract whole: a bubble shows
+/// only after the pointer rests still on one control for
+/// [`TOOLTIP_DELAY`] (moving within the control restarts
+/// the stillness clock, egui's
+/// `show_tooltips_only_when_still`), and crossing to a
+/// neighbour inside [`TOOLTIP_GRACE`] of the last bubble
+/// closing shows the neighbour's bubble at once instead
+/// of charging the delay again. GPUI's built-in tooltip
+/// carries the delay but no grace across stops, so the
+/// rail owns this state and paints the shared bubble
+/// itself.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TooltipState {
-    hover_since_ms: Option<u64>,
-    shown_since_ms: Option<u64>,
-    left_at_ms: Option<u64>,
+    pending: Option<(String, u64)>,
+    shown: Option<String>,
+    grace_until_ms: Option<u64>,
 }
 
 impl TooltipState {
-    /// No hover, nothing shown.
+    /// No hover, nothing shown, no grace standing.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The pointer entered (or moved within) the control. Moving
-    /// restarts the stillness clock until the tooltip shows.
-    pub fn hover(&mut self, now_ms: u64) {
-        if self.shown_since_ms.is_none() {
-            self.hover_since_ms = Some(now_ms);
+    /// The pointer entered `target`. A bubble already
+    /// standing, or one that closed inside the grace
+    /// window, hands over at once; otherwise the
+    /// stillness clock starts.
+    pub fn enter(&mut self, target: &str, now_ms: u64) {
+        if self.shown.as_deref() == Some(target) {
+            return;
         }
-        self.left_at_ms = None;
+        let in_grace = self.grace_until_ms.is_some_and(|until| now_ms <= until);
+        if self.shown.is_some() || in_grace {
+            self.shown = Some(target.to_owned());
+            self.pending = None;
+        } else {
+            self.pending = Some((target.to_owned(), now_ms));
+        }
+        self.grace_until_ms = None;
     }
 
-    /// The pointer left the control.
-    pub fn leave(&mut self, now_ms: u64) {
-        self.hover_since_ms = None;
-        if self.shown_since_ms.is_some() {
-            self.left_at_ms = Some(now_ms);
+    /// The pointer moved within `target`: while no bubble
+    /// stands for it the stillness clock restarts, so the
+    /// bubble waits for the pointer to settle.
+    pub fn move_within(&mut self, target: &str, now_ms: u64) {
+        if self.shown.as_deref() != Some(target) {
+            self.pending = Some((target.to_owned(), now_ms));
         }
     }
 
-    /// Whether the bubble paints at `now_ms`. Call per frame;
-    /// the state settles its own show/hide transitions.
-    pub fn visible_at(&mut self, now_ms: u64) -> bool {
-        if let Some(left) = self.left_at_ms {
-            if now_ms.saturating_sub(left) > TOOLTIP_GRACE.as_millis() as u64 {
-                self.shown_since_ms = None;
-                self.left_at_ms = None;
-                return false;
-            }
-            return self.shown_since_ms.is_some();
+    /// The pointer left `target`. A standing bubble
+    /// closes and leaves the grace window behind; a
+    /// pending one simply never shows.
+    pub fn leave(&mut self, target: &str, now_ms: u64) {
+        if self.shown.as_deref() == Some(target) {
+            self.shown = None;
+            self.grace_until_ms = Some(now_ms + TOOLTIP_GRACE.as_millis() as u64);
         }
-        if self.shown_since_ms.is_some() {
-            return true;
+        if self.pending.as_ref().is_some_and(|(pending, _)| pending == target) {
+            self.pending = None;
         }
-        if let Some(since) = self.hover_since_ms {
-            if now_ms.saturating_sub(since) >= TOOLTIP_DELAY.as_millis() as u64 {
-                self.shown_since_ms = Some(now_ms);
-                return true;
-            }
+    }
+
+    /// When the pending bubble comes due, for the caller
+    /// to arm its wake; `None` when nothing is pending.
+    #[must_use]
+    pub fn pending_deadline_ms(&self) -> Option<u64> {
+        self.pending.as_ref().map(|(_, since)| since + TOOLTIP_DELAY.as_millis() as u64)
+    }
+
+    /// The target whose bubble paints at `now_ms`,
+    /// settling a due pending bubble into the shown one.
+    pub fn visible_target(&mut self, now_ms: u64) -> Option<&str> {
+        if self.shown.is_none()
+            && self.pending_deadline_ms().is_some_and(|deadline| now_ms >= deadline)
+        {
+            self.shown = self.pending.take().map(|(target, _)| target);
         }
-        false
+        self.shown.as_deref()
+    }
+
+    /// Drop every trace: no bubble, no pending clock, no
+    /// grace carried into the next surface.
+    pub fn clear(&mut self) {
+        *self = Self::default();
     }
 }
 
@@ -1989,50 +2020,107 @@ pub fn tooltip(theme: Theme, text: &str) -> Div {
         .shadow_lg()
         .text_color(theme.colors.text_primary.gpui())
         .text_size(px(theme.type_scale.caption))
+        .whitespace_nowrap()
         .child(text.to_string())
 }
 
-/// The tooltip bubble as the view GPUI's built-in `tooltip`
-/// builder expects: the caller hands the returned closure to
-/// a stateful element and sets [`TOOLTIP_DELAY`] through
-/// `tooltip_show_delay`, so hover timing and placement stay
-/// GPUI's while the bubble itself paints the shared surface.
-pub fn tooltip_view(
-    theme: Theme,
-    text: impl Into<String>,
-) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    let text = text.into();
-    move |_window, cx| cx.new(|_| TooltipView { theme, text: text.clone() }).into()
-}
+/// The shared spinner's turn period, the egui motion
+/// token: one full turn in 0.9 s.
+pub const SPINNER_PERIOD: Duration = Duration::from_millis(900);
+/// The spinner's repaint cadence while it stands: a 50 ms
+/// wake keeps the arc turning smoothly at a fifth of the
+/// frame cost of an immediate repaint, the egui rule.
+pub const SPINNER_REPAINT: Duration = Duration::from_millis(50);
 
-/// One standing tooltip bubble; a fresh view per show, so no
-/// state outlives the hover that raised it.
-struct TooltipView {
-    theme: Theme,
-    text: String,
-}
-
-impl Render for TooltipView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        tooltip(self.theme, &self.text)
+/// The spinner arc's start angle at `now_ms`: the egui
+/// clock turn, resting at zero with animation off so the
+/// arc stands still and asks for no repaint.
+#[must_use]
+pub fn spinner_angle(now_ms: u64, animated: bool) -> f32 {
+    if animated {
+        (now_ms % SPINNER_PERIOD.as_millis() as u64) as f32 / SPINNER_PERIOD.as_millis() as f32
+            * std::f32::consts::TAU
+    } else {
+        0.0
     }
+}
+
+/// The spinner arc's points inside a `size` box, the egui
+/// construction whole: radius `size / 2 - 1.5`, a
+/// three-quarter sweep in 24 steps from `start`.
+#[must_use]
+pub fn spinner_arc(size: f32, start: f32) -> Vec<(f32, f32)> {
+    let center = size / 2.0;
+    let radius = (size / 2.0 - 1.5).max(1.0);
+    (0..=24)
+        .map(|step| {
+            let angle = start + (step as f32 / 24.0) * std::f32::consts::TAU * 0.75;
+            (center + radius * angle.cos(), center + radius * angle.sin())
+        })
+        .collect()
+}
+
+/// The one spinner, sized by the caller: the egui
+/// hand-drawn arc (2 pt stroke, three-quarter sweep,
+/// 0.9 s turn) painted through a canvas, never a stock
+/// widget repainting at display rate. The caller owns
+/// the clock and the [`SPINNER_REPAINT`] wake while it
+/// stands; with animation off the arc rests.
+#[must_use]
+pub fn spinner(color: Color, size: f32, now_ms: u64, animated: bool) -> AnyElement {
+    let points = spinner_arc(size, spinner_angle(now_ms, animated));
+    canvas(
+        |_bounds, _window, _cx| {},
+        move |bounds, _state, window, _cx| {
+            let mut builder = PathBuilder::stroke(px(2.0));
+            for (index, (x, y)) in points.iter().enumerate() {
+                let at = point(bounds.origin.x + px(*x), bounds.origin.y + px(*y));
+                if index == 0 {
+                    builder.move_to(at);
+                } else {
+                    builder.line_to(at);
+                }
+            }
+            if let Ok(path) = builder.build() {
+                window.paint_path(path, color.gpui());
+            }
+        },
+    )
+    .size(px(size))
+    .flex_none()
+    .into_any_element()
+}
+
+/// What one toast paint needs from its caller beyond
+/// the card itself: the close button's label, the shell
+/// focus stop standing on the action or the close (its
+/// ring paints here so Tab never lands unseen), and the
+/// clock the busy spinner's angle reads, resting while
+/// animation is off, the egui motion gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToastPaint<'a> {
+    /// The close button's accessible label.
+    pub close_label: &'a str,
+    /// The focused shell stop, when it is the toast's.
+    pub focused_stop: Option<&'a str>,
+    /// Caller clock in milliseconds.
+    pub now_ms: u64,
+    /// Whether animation stands.
+    pub animated: bool,
 }
 
 /// The standing toast, centered in a full-width bar the caller
 /// anchors to the bottom of the window. The message reads in
 /// the primary ink in every voice, an error marked by its
-/// danger info glyph alone and busy by the accent dot, the
-/// egui notice anatomy. The single action rides at the
+/// danger info glyph alone and busy by the shared
+/// spinner in its 20 pt slot, the egui notice anatomy. The single action rides at the
 /// trailing edge when present, and a dismissible toast (busy
 /// or error) carries its close button beside it; an info
-/// toast carries none and dismisses itself. `focused_stop`
-/// names the shell focus stop standing on the action or the
-/// close, whose ring paints here so Tab never lands unseen.
+/// toast carries none and dismisses itself.
 pub fn toast<T: 'static>(
     theme: Theme,
     toast: &Toast,
-    close_label: &str,
-    focused_stop: Option<&str>,
+    paint: ToastPaint<'_>,
     cx: &mut Context<T>,
     on_action: fn(&mut T, &mut Context<T>),
     on_close: fn(&mut T, &mut Context<T>),
@@ -2048,7 +2136,15 @@ pub fn toast<T: 'static>(
         .text_size(px(theme.type_scale.body2));
     match toast.kind {
         ToastKind::Busy => {
-            card = card.child(div().size(px(8.0)).rounded_full().bg(colors.accent.gpui()));
+            card = card.child(
+                div()
+                    .size(px(20.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(spinner(colors.text_primary, 16.0, paint.now_ms, paint.animated)),
+            );
         }
         ToastKind::Error => {
             card = card.child(icons::element(Icon::Info, 20.0, colors.danger, false));
@@ -2066,7 +2162,7 @@ pub fn toast<T: 'static>(
                 .rounded(px(theme.radius.small))
                 .text_color(colors.accent.gpui())
                 .cursor_pointer()
-                .when(focused_stop == Some("toast-action"), |button| {
+                .when(paint.focused_stop == Some("toast-action"), |button| {
                     button.border_2().border_color(colors.focus_ring.gpui())
                 })
                 .child(action.clone())
@@ -2077,7 +2173,7 @@ pub fn toast<T: 'static>(
     }
     if toast.dismissible() {
         card = card.child(
-            a11y::button(close_label.to_owned())
+            a11y::button(paint.close_label.to_owned())
                 .with_accessibility_id("toast-close")
                 .apply(div().id("toast-close"))
                 .size(px(28.0))
@@ -2088,7 +2184,7 @@ pub fn toast<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
-                .when(focused_stop == Some("toast-close"), |button| {
+                .when(paint.focused_stop == Some("toast-close"), |button| {
                     button.border_2().border_color(colors.focus_ring.gpui())
                 })
                 .child(icons::element(Icon::X, 18.0, colors.text_secondary, false))
@@ -2231,12 +2327,44 @@ mod tests {
     #[test]
     fn tooltip_waits_for_stillness_then_graces() {
         let mut tip = TooltipState::new();
-        tip.hover(0);
-        assert!(!tip.visible_at(499));
-        assert!(tip.visible_at(500));
-        tip.leave(600);
-        assert!(tip.visible_at(800), "inside the grace window");
-        assert!(!tip.visible_at(801), "grace elapsed");
+        tip.enter("nav-chats", 0);
+        tip.move_within("nav-chats", 300);
+        assert_eq!(tip.visible_target(799), None, "moving restarts the stillness clock");
+        assert_eq!(tip.visible_target(800), Some("nav-chats"));
+        // Crossing to the neighbour inside the grace
+        // window shows its bubble at once, no second delay.
+        tip.leave("nav-chats", 900);
+        assert_eq!(tip.visible_target(900), None, "the bubble closes on leave");
+        tip.enter("nav-calls", 1_100);
+        assert_eq!(tip.visible_target(1_100), Some("nav-calls"), "grace hands over at once");
+        // Past the grace window the delay charges again.
+        tip.leave("nav-calls", 1_200);
+        tip.enter("nav-updates", 1_401);
+        assert_eq!(tip.visible_target(1_900), None, "grace elapsed, delay stands");
+        assert_eq!(tip.visible_target(1_901), Some("nav-updates"));
+        // A direct cross with the bubble standing switches
+        // without waiting for the leave to land first.
+        tip.enter("nav-channels", 1_950);
+        assert_eq!(tip.visible_target(1_950), Some("nav-channels"));
+        tip.clear();
+        assert_eq!(tip.visible_target(2_000), None);
+        tip.enter("nav-chats", 2_000);
+        assert_eq!(tip.visible_target(2_499), None, "clear drops the grace too");
+    }
+
+    #[test]
+    fn spinner_arc_turns_on_the_egui_clock() {
+        assert_eq!(spinner_angle(0, true), 0.0);
+        assert!((spinner_angle(225, true) - std::f32::consts::FRAC_PI_2).abs() < 0.001);
+        assert_eq!(spinner_angle(900, true), 0.0, "one turn per period");
+        assert_eq!(spinner_angle(225, false), 0.0, "animation off rests the arc");
+        let arc = spinner_arc(16.0, 0.0);
+        assert_eq!(arc.len(), 25);
+        assert!((arc[0].0 - 14.5).abs() < 0.001 && (arc[0].1 - 8.0).abs() < 0.001);
+        // The three-quarter sweep ends a quarter turn short
+        // of closing, at the top of the 16 pt box.
+        let end = arc[24];
+        assert!((end.0 - 8.0).abs() < 0.001 && (end.1 - 1.5).abs() < 0.001);
     }
 
     #[test]

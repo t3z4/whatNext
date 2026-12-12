@@ -10872,3 +10872,42 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 35 shell lane (branch `feat/gpui-shell35` over
+  batch 34 `98d2ff8`), closing the shell lane's two
+  named remainders. The busy toast carries the shared
+  spinner now, not the accent dot: a canvas arc in the
+  egui construction whole (16 pt in the 20 pt slot,
+  radius size/2 - 1.5, three-quarter sweep, 2 pt
+  stroke, 0.9 s turn), waking on the 50 ms repaint
+  cadence while the card stands and animation is on,
+  resting with animation off, the loop ending with
+  the card it belongs to. The rail tooltip keeps the
+  egui interaction contract across neighbouring stops
+  instead of GPUI's built-in delay alone: the bubble
+  waits for 500 ms of stillness (moving inside the
+  stop restarts the clock), closes on leave, and a
+  neighbour entered inside the 200 ms grace window
+  shows its bubble at once; the bubble paints the
+  shared tooltip surface deferred beside its stop.
+  The rail order, markers, bottom bar, toast queue
+  and TTLs, and the drawer peel audited against egui
+  with no further gap found. One new test locks the
+  spinner arc and clock; the tooltip test now locks
+  the stillness restart and the grace handover. Gate
+  on the lane box (folk-shell35,
+  allowing-monitor-14258, rust large aarch64, https
+  clone reset to the batch 34 head `98d2ff8` plus the
+  lane patch with sha256
+  29d519cf7b6c44d3b35cc7e77ea20391f86d4ad4281e2839d2f4d3e45d5d1c3e
+  identical local and box before this entry, system
+  link libraries installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 916 gpui-app tests passed in the
+  default configuration and 951 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). Still
+  UNVERIFIED: native-reference pixel pairs, GPU window
+  paint and frame time, the spinner turn and tooltip
+  grace live in a real window, live QR pairing,
+  Windows and macOS.

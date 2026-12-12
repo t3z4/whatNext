@@ -2891,8 +2891,12 @@ mod driver {
                 .child(primitives::toast(
                     theme,
                     &toast,
-                    "Close",
-                    None,
+                    primitives::ToastPaint {
+                        close_label: "Close",
+                        focused_stop: None,
+                        now_ms: 0,
+                        animated: false,
+                    },
                     cx,
                     ignore_toast,
                     ignore_toast,
@@ -3663,8 +3667,12 @@ mod driver {
                             primitives::toast(
                                 theme,
                                 toast,
-                                "Close",
-                                None,
+                                primitives::ToastPaint {
+                                    close_label: "Close",
+                                    focused_stop: None,
+                                    now_ms: 0,
+                                    animated: false,
+                                },
                                 cx,
                                 ignore_toast,
                                 ignore_toast,
