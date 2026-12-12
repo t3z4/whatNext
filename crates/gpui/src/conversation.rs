@@ -291,6 +291,11 @@ pub fn notice_learn_more_span(body: &str) -> Option<std::ops::Range<usize>> {
 /// requests, and this module never learns how.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ConversationAction {
+    /// Header back chevron tapped: return to the panel
+    /// page the conversation was opened from. Painted
+    /// only in the single-pane modes, where the list is
+    /// not beside the conversation (the egui header rule).
+    Back,
     /// Avatar or name tapped: open contact/group info.
     OpenInfo,
     /// Header video-call button.
@@ -1128,6 +1133,11 @@ pub struct Conversation<'a> {
     /// selection bar and the picked bubble under the
     /// ring paint it, the chat-list pattern.
     pub focused_stop: Option<&'a str>,
+    /// Paint the header back chevron before the avatar:
+    /// the single-pane modes only, where the panel page
+    /// is not beside the conversation. Two-pane never
+    /// paints it, the list itself is the way back.
+    pub show_back: bool,
 }
 
 impl<'a> Conversation<'a> {
@@ -1157,6 +1167,7 @@ impl<'a> Conversation<'a> {
             font_size_points: 16,
             selection: None,
             focused_stop: None,
+            show_back: false,
         }
     }
 
@@ -1224,7 +1235,16 @@ impl<'a> Conversation<'a> {
             .flex()
             .flex_col()
             .bg(theme.colors.bg_chat.gpui())
-            .child(header(theme, chat, self.typing, locale, cx, on_action))
+            .child(header(
+                theme,
+                chat,
+                self.typing,
+                locale,
+                self.show_back,
+                focused_stop,
+                cx,
+                on_action,
+            ))
             .when_some(self.selection, |pane, selection| {
                 pane.child(selection_bar(theme, selection, locale, focused_stop, cx, on_action))
             })
@@ -1547,11 +1567,14 @@ pub fn header_actions(chat: &Chat) -> Vec<ConversationAction> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn header<T: 'static>(
     theme: Theme,
     chat: &Chat,
     typing: Option<&str>,
     locale: Locale,
+    show_back: bool,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
@@ -1562,6 +1585,39 @@ fn header<T: 'static>(
         chat.subtitle.clone()
     };
     let presence_color = if typing.is_some() { colors.accent } else { colors.text_secondary };
+
+    // The single-pane way back, in the header row before
+    // the avatar at the egui seat (a 32 pt icon button),
+    // never a side rail eating conversation width: the
+    // native phone header anatomy. Its ring is the
+    // registry stop the shell registers beside it.
+    let back = show_back.then(|| {
+        a11y::button(i18n::t("common.back", locale))
+            .with_accessibility_id("shell-back")
+            .apply(
+                div()
+                    .id("shell-back")
+                    .size(px(32.0))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(colors.bg_search.gpui()))
+                    .when(focused_stop == Some("shell-back"), |button| {
+                        button.border_2().border_color(colors.focus_ring.gpui())
+                    })
+                    .child(icons::element_resting(
+                        Icon::ChevronLeft,
+                        icons::SIZE_MENU,
+                        colors.text_secondary,
+                    )),
+            )
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, ConversationAction::Back, cx);
+            }))
+    });
 
     let identity = a11y::button(chat.name.clone())
         .with_description(presence.clone())
@@ -1650,7 +1706,7 @@ fn header<T: 'static>(
         .items_center()
         .justify_between()
         .bg(colors.bg_panel.gpui())
-        .child(identity)
+        .child(div().flex().items_center().gap(px(theme.spacing.s1)).children(back).child(identity))
         .child(div().flex().items_center().gap(px(theme.spacing.s1)).children(buttons))
 }
 
