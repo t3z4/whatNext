@@ -5806,6 +5806,26 @@ impl LiveBackend {
                 // every filed unread tail can name its
                 // mention share, the egui refresh point.
                 self.refresh_all_mention_counts();
+                // The self chat can only be named once the
+                // own addresses stand, so a roster filed
+                // before this read-back restamps whole: the
+                // row gains its "(You)" title and neutral
+                // avatar, and a standing that no longer
+                // matches (an account change) retracts.
+                let own: Vec<(String, bool)> = self
+                    .chats
+                    .iter()
+                    .map(|(jid, entry)| (jid.clone(), self.chat_own(jid, entry.wire_kind)))
+                    .collect();
+                for (jid, standing) in own {
+                    if let Some(entry) = self.chats.get_mut(&jid) {
+                        if entry.chat.own != standing {
+                            entry.chat.own = standing;
+                            let snapshot = entry.chat.clone();
+                            self.pending.push(PortEvent::ChatUpserted(snapshot));
+                        }
+                    }
+                }
                 if !profile.name.is_empty() {
                     self.settings.profile_name = profile.name;
                 }
@@ -7018,6 +7038,19 @@ impl LiveBackend {
         }
     }
 
+    /// Whether one chat is the account's own self chat:
+    /// a direct chat addressed to the account itself,
+    /// under either address form with the device part
+    /// ignored, the egui `is_self_chat` address rule.
+    /// Before the own-profile read-back lands no own
+    /// address stands and nothing matches: the row is
+    /// never guessed from a display name, so a contact
+    /// saved under the account's own name stays a
+    /// contact.
+    fn chat_own(&self, jid: &str, kind: LiveChatKind) -> bool {
+        kind == LiveChatKind::Dm && self.is_own_address(jid)
+    }
+
     /// Files one message envelope's verified assertion:
     /// the certified name into the name book (and the
     /// fetch-once mark, so the row is not re-asked) and
@@ -7124,6 +7157,7 @@ impl LiveBackend {
                 locked: live.locked,
                 blocked: self.blocked_jids.contains(&live.jid),
                 saved: self.chat_saved(&live.jid),
+                own: self.chat_own(&live.jid, live.kind),
                 disappearing_secs: live.ephemeral_secs,
                 last_activity: minutes(live.timestamp),
             },
@@ -7201,6 +7235,7 @@ impl LiveBackend {
                     locked: false,
                     blocked: self.blocked_jids.contains(&live.chat_jid),
                     saved: self.chat_saved(&live.chat_jid),
+                    own: self.chat_own(&live.chat_jid, live_kind_of(&live.chat_jid)),
                     disappearing_secs: 0,
                     last_activity: minutes(live.timestamp),
                 },
@@ -14766,6 +14801,9 @@ impl BackendPort for LiveBackend {
                     locked: false,
                     blocked: false,
                     saved: self.chat_saved(&jid),
+                    // Filed under the own address itself:
+                    // the self chat by construction.
+                    own: true,
                     disappearing_secs: 0,
                     last_activity: 0,
                 },
@@ -17705,6 +17743,7 @@ mod tests {
         assert_eq!(live.self_contact(), Some(("Rifan T".to_owned(), "10000000000".to_owned())));
         let id = live.open_self_chat().unwrap();
         assert_eq!(live.chat(id).unwrap().name, "Rifan T");
+        assert!(live.chat(id).unwrap().own, "filed under the own address");
         // Opening again answers the same row.
         assert_eq!(live.open_self_chat().unwrap(), id);
 
@@ -17738,6 +17777,68 @@ mod tests {
             cmd_rx.try_recv(),
             Ok(WireCommand::FetchChannelInfo { ref jid }) if jid == CHANNEL
         ));
+    }
+
+    #[test]
+    fn self_chat_standing_stamps_from_the_own_addresses_only() {
+        // The egui `is_self_chat` rule: the direct chat
+        // addressed to the account itself, either form,
+        // device part ignored. Before the read-back
+        // nothing is guessed from a name, and a contact
+        // saved under the account's own name never
+        // becomes the self chat.
+        let (mut live, _cmd_rx) = manual();
+        for (jid, title) in
+            [("10000000000@s.whatsapp.net", "10000000000"), ("777@lid", "Rifan T"), (DM, "Rifan T")]
+        {
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                jid,
+                title,
+                LiveChatKind::Dm,
+                1_700_000_300,
+            )));
+        }
+        let own_of = |live: &LiveBackend, name: &str| {
+            live.chats(ChatFilter::All, "")
+                .into_iter()
+                .filter(|chat| chat.name == name)
+                .map(|chat| chat.own)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(own_of(&live, "10000000000"), vec![false], "no read-back, no guess");
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Rifan T".to_owned(),
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            lid: "777@lid".to_owned(),
+            about: String::new(),
+            username: None,
+            photo: None,
+        }));
+        assert_eq!(own_of(&live, "10000000000"), vec![true], "phone form restamps");
+        let mut named = own_of(&live, "Rifan T");
+        named.sort_unstable();
+        assert_eq!(named, vec![false, true], "LID form stands, same-name contact does not");
+        // A roster row filed after the read-back stamps
+        // at construction, device part and all; a group
+        // at the own address never does.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "10000000000:3@s.whatsapp.net",
+            "device seat",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        assert_eq!(own_of(&live, "device seat"), vec![true]);
+        // An account change retracts the standing whole.
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Other".to_owned(),
+            jid: "10000000009@s.whatsapp.net".to_owned(),
+            lid: String::new(),
+            about: String::new(),
+            username: None,
+            photo: None,
+        }));
+        assert_eq!(own_of(&live, "10000000000"), vec![false]);
+        assert_eq!(own_of(&live, "device seat"), vec![false]);
     }
 
     /// The info fetch's payload tail files beside the

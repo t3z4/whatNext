@@ -769,6 +769,10 @@ struct RowData {
     /// chat's fact (asserted top tier, channel server
     /// flag, or the bot), snapshotted with the row.
     verified: bool,
+    /// The account's own self chat: the title already
+    /// carries the "(You)" form and the avatar wears
+    /// the neutral own form, the egui row dispatch.
+    own: bool,
     /// Encoded profile photo bytes and the avatar tint
     /// seed, snapshotted with the row so the facade paints
     /// the delivered picture and a photo-less identity
@@ -904,11 +908,12 @@ impl RowData {
         let draft = model.draft(chat.id);
         Self {
             id: chat.id,
-            name: chat.name.clone(),
+            name: row_title(chat, &model.settings.profile_name, locale),
             group: chat.is_group(),
             channel: chat.is_channel(),
             meta_ai: chat.meta_ai,
             verified: chat.verified,
+            own: chat.own,
             photo: chat.photo.clone(),
             avatar_seed: chat.avatar_seed,
             parent: parent_of(model, chat),
@@ -964,6 +969,35 @@ impl RowData {
             ROW_H
         }
     }
+}
+
+/// The title a row paints: the stored name for every
+/// chat but the self chat, whose title is the own name
+/// plus the localized "(You)" suffix, the egui
+/// `self_chat_title` over `display_chat_title`. The
+/// base is the known own profile name when one stands,
+/// else the chat's stored title (the own number before
+/// a profile read-back names it); the settings default
+/// "You" is a demo placeholder, not a known name, so it
+/// never stands as the base over a real stored title
+/// and the row never reads "You (You)". The stored
+/// chat is never renamed by this display rule.
+fn row_title(chat: &Chat, profile_name: &str, locale: Locale) -> String {
+    if !chat.own {
+        return chat.name.clone();
+    }
+    let own_name = profile_name.trim();
+    let base = if own_name.is_empty() || own_name == "You" {
+        let stored = chat.name.trim();
+        if stored.is_empty() {
+            own_name
+        } else {
+            stored
+        }
+    } else {
+        own_name
+    };
+    format!("{base} {}", i18n::t("chat.you_suffix", locale))
 }
 
 /// Today reads as the clock, yesterday as the word, older as the
@@ -1239,14 +1273,22 @@ fn chat_row<T: 'static>(
 /// a delivered profile photo paints as itself, otherwise a
 /// named person paints one initial letter in the identity
 /// tint pair, a bare number the silhouette, a group the
-/// group glyph in its pair, and the Meta AI bot the WDS
-/// flower in its measured gradient. The seat keeps the
+/// group glyph in its pair, a channel the channel glyph
+/// and the self chat the silhouette in the neutral pair,
+/// and the Meta AI bot the WDS flower in its measured
+/// gradient. The seat keeps the
 /// text column at [`TEXT_X`] exactly as before.
 fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
+    // The egui dispatch order whole: Meta AI, group,
+    // channel, the own account's neutral form, person.
     let kind = if row.meta_ai {
         crate::avatar::AvatarKind::MetaAi
     } else if row.group {
         crate::avatar::AvatarKind::Group
+    } else if row.channel {
+        crate::avatar::AvatarKind::Channel
+    } else if row.own {
+        crate::avatar::AvatarKind::Own
     } else {
         crate::avatar::AvatarKind::Person
     };
@@ -1963,6 +2005,42 @@ mod tests {
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
         assert_eq!(bimo.ticks, Some((Icon::DoneAll, true)));
         assert_eq!(bimo.preview, "That sounds good, thanks.");
+    }
+
+    #[test]
+    fn self_chat_row_wears_the_you_title_and_own_avatar() {
+        // The egui row: the self chat paints the own
+        // name with the localized suffix and the neutral
+        // own avatar form; every other row keeps its
+        // stored title whole. The base is the known
+        // profile name over a number title, the stored
+        // title under the placeholder default, never
+        // "You (You)".
+        let mut model = DemoModel::demo();
+        let mut chat = model.chat(ChatId(3)).unwrap().clone();
+        chat.own = true;
+        chat.name = "10000000000".to_owned();
+        model.settings.profile_name = "Rifan T".to_owned();
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert_eq!(row.name, "Rifan T (You)");
+        assert!(row.own);
+        let row_id = RowData::from_chat(&model, &chat, Locale::Id, None, None, None);
+        assert_eq!(row_id.name, "Rifan T (Anda)");
+        model.settings.profile_name = "You".to_owned();
+        chat.name = "Rifan T".to_owned();
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert_eq!(row.name, "Rifan T (You)", "placeholder never doubles");
+        model.settings.profile_name = String::new();
+        chat.name = "10000000000".to_owned();
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert_eq!(row.name, "10000000000 (You)", "no known name, the number stands");
+        chat.own = false;
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert_eq!(row.name, "10000000000");
+        assert!(!row.own);
+        // No demo row invents the standing.
+        let rows = snapshot(&DemoModel::demo(), Locale::En, None, None, None);
+        assert!(rows.iter().all(|row| !row.own));
     }
 
     #[test]

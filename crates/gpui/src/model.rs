@@ -152,6 +152,17 @@ pub struct Chat {
     /// its named direct partners saved except the demo
     /// business chat, the fake backend's saved-set rule.
     pub saved: bool,
+    /// The account's own self chat: a direct chat addressed
+    /// to the account itself, under either address form
+    /// (phone JID or LID, device part ignored), the egui
+    /// `is_self_chat` address rule. Stamped by the live
+    /// adapter from the own-profile read-back, never
+    /// guessed from the display name: a contact saved
+    /// under the account's own name never sets it, and
+    /// before any read-back lands it stays false. The row
+    /// paints the own name with the localized "(You)"
+    /// suffix and the neutral own avatar form.
+    pub own: bool,
     /// Disappearing-messages timer in seconds, 0 is off: the
     /// roster row's `ephemeral_secs`, moved by
     /// `SetDisappearingTimer` and its `DisappearingChanged`
@@ -183,6 +194,7 @@ impl Chat {
             locked: false,
             blocked: false,
             saved: false,
+            own: false,
             disappearing_secs: 0,
             last_activity,
         }
