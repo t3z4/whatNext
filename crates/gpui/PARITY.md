@@ -12004,3 +12004,33 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, a color emoji font behind the
   picker cells, live QR pairing, Windows and macOS.
+- Batch 38 media lane (branch `feat/gpui-media38` over
+  batch 37 `1719f8c`), auditing the status audience and
+  privacy surfaces and the channel create page against
+  the egui panels. Channel create stood at parity: the
+  name guard, one create in flight, the draft and its
+  picture preview kept on failure and on leaving, the
+  pending picture abandoned on back and settled on the
+  created channel. Two real status defects settled. A
+  picker draft pick whose contact left the roster lost
+  its chip, so the footer counted a pick no chip could
+  take back and a confirm wrote it again unseen; every
+  pick now chips, named from the roster or by the egui
+  masked identifier. The composer privacy sheet dim
+  painted the dismissal ground without answering it;
+  a press on the dim now closes the sheet through the
+  same action its X sends, and a press on the sheet
+  itself stops there. Gate on the lane box
+  (folk-media38, becoming-badger-39497, rust large
+  aarch64, https clone reset to `1719f8c` plus the lane
+  patch with sha256
+  1d422525373033dc600f27b12bf913b4482184a0dda8546a485d9011ccc328e1
+  identical local and box, system link libraries and
+  cmake installed on the box, paused after): fmt
+  `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 941
+  gpui-app tests passed (0 failed, 2 ignored doc
+  tests). Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, a live status audience write against a real
+  account, Windows and macOS.
