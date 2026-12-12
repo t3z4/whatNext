@@ -4971,11 +4971,15 @@ mod tests {
         // Account door in Privacy and the Storage door
         // in Chats at four label sites the retired root
         // rows named through the entry table instead.
-        // 3080 at batch 43: the labels lane names the
+        // 3083 at batch 43: the labels lane names the
         // automatic messages unavailable key the catalog
         // already carried at the shell availability site
-        // beside its toast site.
-        assert_eq!(checked, 3080, "statically named lookup keys scanned");
+        // beside its toast site, and the conversation
+        // lane safety card names the unknown-business
+        // line and its Block and Continue keys the
+        // catalog already carried at its three lookup
+        // sites.
+        assert_eq!(checked, 3083, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17309,12 +17313,14 @@ mod tests {
         // retires the Account, Storage, Custom theme and
         // App lock root entry key literals over the
         // Profile entry and the Account and Storage door
-        // label sites landing. 7369 at batch 43: the
+        // label sites landing. 7372 at batch 43: the
         // labels lane automatic messages unavailable
         // literal site lands at the shell availability
         // construction over the key the catalog already
-        // carried.
-        assert_eq!(checked, 7369, "key-shaped literal sites scanned");
+        // carried, and the conversation lane safety
+        // card line and pill key literal sites land
+        // over keys the catalog already carried.
+        assert_eq!(checked, 7372, "key-shaped literal sites scanned");
     }
 
     #[test]

@@ -13369,3 +13369,65 @@ report at `missing_tiles=0` in both. A fourth fix
   real automatic message save and recipient picker
   against a contract command that does not stand
   yet, live QR pairing, Windows and macOS.
+- Batch 43 conversation lane (branch
+  `feat/gpui-conv43`, base `d0f15b3`), the
+  unknown-business safety card batches 41 and 42 left
+  waiting on a saved-contact port. The plumbing stood
+  closer than the ledger feared: the live adapter
+  already holds the identity book's saved-contacts
+  report whole, canonical keys plus every alt form
+  naming its person, so no mock and no new wire were
+  needed. The standing now rides the chat itself
+  (`Chat::saved`, stamped at construction and
+  restamped whole when a report lands, read under the
+  chat's own form or its canonical form, the egui
+  read), the demo dataset labels its named direct
+  partners saved except the demo business chat, the
+  fake backend's saved-set rule, and the card stands
+  in the egui seat at the top of the composer stack
+  in the egui anatomy whole: the incoming-bubble
+  ground at the panel radius, the 15 pt line, and the
+  Block and Continue outline pills at 36 pt with
+  their 18 pt marks, stacking under a 240 pt text
+  floor on narrow panes. The trigger is the egui gate
+  whole, direct, unsaved, unblocked, not dismissed
+  and no outgoing in the loaded window, and only a
+  Loaded business profile stands it; a candidate arms
+  the fetch on chat open and after a drain rebuild,
+  the port latching fetch and failure, so an unproven
+  business never paints. Block is the direct toggle
+  with no confirm and Continue latches the session
+  dismissal, both guarded to the chat the card still
+  stands over, and the dismissal set clears with the
+  account. Three tests lock the gate across kinds
+  and standings, the saved standing under either
+  address form across a replacing report, and the
+  card standing, dismissing and blocking only for
+  its own chat. The i18n pins move to 3082 checked
+  and 7371 dotted for the card line and pill sites.
+  Gate on the lane box (folk-conv43,
+  evolved-bobcat-36923, rust large aarch64, https
+  clone reset to `d0f15b3` plus the lane patch with
+  sha256
+  4f387e92a232a271c57b8fc3c00bc820d851548f8c10c9e7ee6536ffc4c90a2c
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first runs caught fmt
+  wraps and an unused mut the card shadow retired,
+  the final tree re-gated whole on the same box):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 983 gpui-app tests passed in the
+  default configuration (981 before, 2 new) and 1025
+  with `headless-shots` (1022 before, 3 new; 0
+  failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: no standing shot opens an unknown business
+  without a reply. Still UNVERIFIED: the card
+  painted live in a real window over a real unknown
+  business, a live Block from the card against a
+  real account, keyboard focus on the pills (the
+  blocked strip's standing gap, no focus stop
+  registers for either), native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.

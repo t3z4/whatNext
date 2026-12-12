@@ -144,6 +144,14 @@ pub struct Chat {
     /// Blocked on the account: the wire `Blocklist` seed and
     /// `BlockContact` writes own this, never shell-local state.
     pub blocked: bool,
+    /// In the account's saved contacts: the identity book's
+    /// saved-contacts report owns this, read under the chat's
+    /// own address form or its canonical form, the egui
+    /// safety-card read. A verified business name or a roster
+    /// title never stands in for it. The demo dataset labels
+    /// its named direct partners saved except the demo
+    /// business chat, the fake backend's saved-set rule.
+    pub saved: bool,
     /// Disappearing-messages timer in seconds, 0 is off: the
     /// roster row's `ephemeral_secs`, moved by
     /// `SetDisappearingTimer` and its `DisappearingChanged`
@@ -174,6 +182,7 @@ impl Chat {
             favorite: false,
             locked: false,
             blocked: false,
+            saved: false,
             disappearing_secs: 0,
             last_activity,
         }
@@ -1862,10 +1871,17 @@ impl DemoModel {
         );
         bimo.about = Some("Trail run on Sunday, siapa ikut?".to_owned());
         bimo.favorite = true;
+        // The named demo partners are saved contacts,
+        // except Alya: the demo business profile stands
+        // behind her chat, and a business the holder has
+        // not saved is the safety card's whole case, the
+        // fake backend's saved-set rule.
+        bimo.saved = true;
 
         let mut citra = Chat::new(4, "Citra Lestari", ChatKind::Direct, "online", at(3, 9, 31));
         citra.about = Some("New sketchbook, same studio.".to_owned());
         citra.unread_count = 1;
+        citra.saved = true;
 
         let mut family =
             Chat::new(5, "Keluarga", ChatKind::Group, "Ibu, Ayah, Dimas, You", at(2, 20, 14));
@@ -1880,10 +1896,12 @@ impl DemoModel {
             at(2, 21, 3),
         );
         dimas.archived = true;
+        dimas.saved = true;
 
         let mut sinta = Chat::new(7, "Sinta Maharani", ChatKind::Direct, "online", at(1, 13, 48));
         sinta.muted = true;
         sinta.unread_count = 3;
+        sinta.saved = true;
 
         // Labelled demo fixture for the Meta AI row and
         // header: the same `meta_ai` flag the live adapter
@@ -2707,6 +2725,16 @@ impl DemoModel {
             self.messages.iter().filter(|message| message.chat_id == chat_id).collect();
         messages.sort_by_key(|message| (message.sent_at, message.id));
         messages
+    }
+
+    /// Whether the loaded window of one chat carries
+    /// an outgoing message, the safety card's
+    /// already-replied read: a linear scan with no
+    /// sort or allocation, since the card gate reads
+    /// it on the render path.
+    #[must_use]
+    pub fn has_outgoing(&self, chat_id: ChatId) -> bool {
+        self.messages.iter().any(|message| message.chat_id == chat_id && message.is_outgoing())
     }
 
     #[must_use]
