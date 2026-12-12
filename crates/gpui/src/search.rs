@@ -2919,6 +2919,14 @@ fn label_chats_body<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Div {
     let _colors = theme.colors;
+    // Keyed per label and query: another label's chats
+    // or a new search opens at the top, recorded even
+    // while loading or empty.
+    let standing_label = match &state.page {
+        SearchPage::LabelChats(id) => id.as_str(),
+        _ => "",
+    };
+    state.label_chats_scroll.reset_for((standing_label, state.label_chats_query.as_str()));
     match &props.load {
         LoadState::Loading => return loading_state(theme, strings),
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
@@ -4119,6 +4127,20 @@ mod tests {
 
     fn message_hit(id: u64, snippet: &str) -> MessageHit {
         MessageHit::new(ChatId(1), MessageId(id), "Alya", snippet)
+    }
+
+    #[test]
+    fn label_chats_scroll_resets_per_label_and_query() {
+        // The label chats body keys its scroll on the
+        // label id and the page query: another label or
+        // a new search opens at the top, the standing
+        // list keeps its position.
+        let state = SearchState::default();
+        assert!(!state.label_chats_scroll.reset_for(("label-a", "")));
+        assert!(!state.label_chats_scroll.reset_for(("label-a", "")));
+        assert!(state.label_chats_scroll.reset_for(("label-b", "")));
+        assert!(state.label_chats_scroll.reset_for(("label-b", "aly")));
+        assert!(!state.label_chats_scroll.reset_for(("label-b", "aly")));
     }
 
     #[test]

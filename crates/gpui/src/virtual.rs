@@ -106,11 +106,74 @@ impl ListScroll {
     }
 }
 
+/// The scroll handle one standing (below the
+/// virtualization line) body keeps across frames: the
+/// plain scroll div the mixed chrome lists paint into at
+/// or below forty rows (drawer, communities, gallery,
+/// business pages). Keyed like [`ListScroll`], so another
+/// list identity (another chat or sub-page, community,
+/// gallery scope, tab or query, business page) opens at
+/// the top instead of inheriting the standing offset,
+/// while the same list keeps its position. Clones share
+/// the one position and equality ignores it, the
+/// [`ListScroll`] contract.
+#[derive(Clone, Default)]
+pub struct StandingScroll {
+    handle: gpui::ScrollHandle,
+    /// Identity of the list last painted, the
+    /// [`ListScroll::reset_for`] key.
+    key: Rc<Cell<Option<u64>>>,
+}
+
+impl StandingScroll {
+    /// A body scrolled to the top.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The handle the standing scroll div tracks.
+    #[must_use]
+    pub fn handle(&self) -> &gpui::ScrollHandle {
+        &self.handle
+    }
+
+    /// Record the identity of the list about to paint,
+    /// resetting to the top when it differs from the list
+    /// last painted. Returns whether the reset fired. The
+    /// first paint records without resetting, a fresh
+    /// handle already standing at the top.
+    pub fn reset_for(&self, identity: impl Hash) -> bool {
+        let key = key_hash(&identity);
+        match self.key.replace(Some(key)) {
+            Some(old) if old != key => {
+                self.handle.set_offset(gpui::Point::default());
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Debug for StandingScroll {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StandingScroll").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for StandingScroll {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for StandingScroll {}
+
 /// Deterministic key hash for scroll identities and
 /// revisions: FNV-1a over the `Hash` stream, stable
 /// across renders where `DefaultHasher` seeds per
 /// instance and would reset every frame.
-fn key_hash(value: &impl Hash) -> u64 {
+pub(crate) fn key_hash(value: &impl Hash) -> u64 {
     struct Fnv(u64);
     impl Hasher for Fnv {
         fn finish(&self) -> u64 {
@@ -1179,6 +1242,32 @@ mod tests {
         assert!(!grid.reset_for(("global", "videos", "")));
         assert!(grid.reset_for(("chat-7", "videos", "")));
         assert!(grid.reset_for(("chat-7", "videos", "query")));
+    }
+
+    #[test]
+    fn standing_scroll_resets_on_identity_and_keeps_the_same_list() {
+        // The batch 31 gap: a small list under the
+        // virtualization line painted into a scroll div
+        // with a static id, so another chat, community,
+        // gallery scope or business page inherited the
+        // standing offset and landed mid-list.
+        let scroll = StandingScroll::new();
+        assert!(!scroll.reset_for(("chat-1", "root")));
+        scroll.handle().set_offset(gpui::point(gpui::px(0.0), gpui::px(-240.0)));
+        // The same list repaints where it stands.
+        assert!(!scroll.reset_for(("chat-1", "root")));
+        assert_eq!(f32::from(scroll.handle().offset().y), -240.0);
+        // Another identity opens at the top, and coming
+        // back is another change, not a restore.
+        assert!(scroll.reset_for(("chat-2", "root")));
+        assert_eq!(f32::from(scroll.handle().offset().y), 0.0);
+        scroll.handle().set_offset(gpui::point(gpui::px(0.0), gpui::px(-90.0)));
+        assert!(scroll.reset_for(("chat-1", "root")));
+        assert_eq!(f32::from(scroll.handle().offset().y), 0.0);
+        // Clones share the key and the position.
+        let clone = scroll.clone();
+        assert!(!clone.reset_for(("chat-1", "root")));
+        assert_eq!(scroll, StandingScroll::new());
     }
 
     #[test]

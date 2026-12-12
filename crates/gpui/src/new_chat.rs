@@ -3722,6 +3722,10 @@ fn label_chats_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: NewChatHandler<T>,
 ) -> Div {
+    // Keyed per label: another label's chats open at
+    // the top, recorded even while loading or empty so
+    // the first painted rows never inherit the offset.
+    state.label_chats_scroll.reset_for(label_id);
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
@@ -4637,6 +4641,19 @@ mod tests {
         let names: Vec<&str> = sections[0].1.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, vec!["Andi", "andi"]);
         assert!(visible_contacts(&contacts, "bella").is_empty());
+    }
+
+    #[test]
+    fn label_chats_scroll_resets_per_label() {
+        // The label chats body keys its scroll on the
+        // label id: another label opens at the top, the
+        // standing label keeps its position.
+        let state = NewChatState::default();
+        assert!(!state.label_chats_scroll.reset_for("label-a"));
+        assert!(!state.label_chats_scroll.reset_for("label-a"));
+        assert!(state.label_chats_scroll.reset_for("label-b"));
+        assert!(!state.label_chats_scroll.reset_for("label-b"));
+        assert!(state.label_chats_scroll.reset_for("label-a"));
     }
 
     /// Section ids stay stable and panic-free in debug

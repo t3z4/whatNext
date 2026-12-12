@@ -3314,6 +3314,7 @@ mod driver {
                         state: &self.business_state,
                         own: true,
                         business_name: &self.model.settings.profile_name,
+                        business_chat: None,
                         profile: &self.business_profile,
                         catalog: &self.business_catalog,
                         orders: &orders,

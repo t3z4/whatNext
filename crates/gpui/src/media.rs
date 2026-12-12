@@ -842,6 +842,10 @@ pub struct GalleryState {
     /// heights vary with their text, so the variable list
     /// owns it.
     pub rows_scroll: crate::r#virtual::VariableScroll,
+    /// Standing scroll below the virtualization line,
+    /// keyed by the same gallery identity so another
+    /// scope, tab or query opens at the top at any count.
+    pub standing_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl GalleryState {
@@ -3246,15 +3250,23 @@ pub fn render_gallery<T: 'static>(
     } else {
         gallery_rows(props, &visible, cx, on_action)
     };
+    // Record the gallery identity at any count, so a
+    // scope, tab or query that virtualized still breaks
+    // the standing key: coming back below the line to
+    // another list opens at the top, never stale.
+    state.standing_scroll.reset_for(gallery_key(state));
     root = root.child(if virtualized {
         // The row window owns the scroll past the line; no
         // outer scroller nests around it.
         div().flex_1().min_h(px(0.0)).flex().flex_col().child(body).into_any_element()
     } else {
+        // Below the line the standing paint scrolls here
+        // on the keyed handle above.
         div()
             .id("media-gallery-scroll")
             .flex_1()
             .overflow_y_scroll()
+            .track_scroll(state.standing_scroll.handle())
             .flex()
             .flex_col()
             .child(body)

@@ -2793,6 +2793,9 @@ pub struct Shell {
     /// Persistent scroll for the virtualized drawer root
     /// member window.
     drawer_root_scroll: crate::r#virtual::VariableScroll,
+    /// Persistent scroll for the standing drawer body
+    /// below the virtualization line.
+    drawer_standing_scroll: crate::r#virtual::StandingScroll,
     /// Group settings drafts, seeded from the open
     /// group when the dock first paints it and reseeded
     /// when the open group changes.
@@ -3241,6 +3244,7 @@ impl Shell {
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
             drawer_root_scroll: crate::r#virtual::VariableScroll::new(),
+            drawer_standing_scroll: crate::r#virtual::StandingScroll::new(),
             group_subject_draft: String::new(),
             group_description_draft: String::new(),
             group_draft_chat: None,
@@ -23631,6 +23635,7 @@ impl Shell {
                     state: &self.business_state,
                     own: browse.is_none(),
                     business_name: &business_name,
+                    business_chat: browse,
                     profile: &profile,
                     catalog: &catalog,
                     orders: &orders,
@@ -24347,6 +24352,7 @@ impl Shell {
             });
         props.subpage = self.drawer_subpage;
         props.root_scroll = Some(&self.drawer_root_scroll);
+        props.standing_scroll = Some(&self.drawer_standing_scroll);
         props.counts = counts;
         props.gallery_items = &gallery;
         props.gallery_photos = &gallery_photos;

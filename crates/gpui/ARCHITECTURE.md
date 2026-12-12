@@ -35,11 +35,14 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   flattened into the window where it belongs to the body
   while My Status and the communities overview New
   community row stand pinned above it. Scroll states key
-  on list identity, so another chat, community, gallery
-  scope, tab or query opens at the top and same-length
-  content changes remeasure. At or below forty rows the
-  standing paint, chrome scrolling with the rows, stays
-  exact.
+  on list identity at any count, so another chat or
+  drawer sub-page, community, gallery scope, tab or
+  query, business page or browsed business (keyed by
+  its chat, never its display name), or label opens at
+  the top and same-length content changes remeasure.
+  At or below forty rows the standing paint, chrome
+  scrolling with the rows, stays exact on a keyed
+  standing handle instead of a static element id.
 - `primitives` facade components: menu, dialog, combobox, slider,
   toast, tooltip, popover, switch. Surfaces never hand-roll these.
 - `surfaces` the secondary-surface routing table only: each

@@ -906,6 +906,10 @@ pub struct CommunitiesState {
     pub overview_scroll: crate::r#virtual::VariableScroll,
     /// Home scroll state, the same contract.
     pub home_scroll: crate::r#virtual::VariableScroll,
+    /// Standing scroll below the virtualization line,
+    /// keyed by page identity so another community home
+    /// opens at the top at any count.
+    pub standing_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl CommunitiesState {
@@ -3680,17 +3684,29 @@ pub fn render<T: 'static>(
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
         .child(panel_header(props, cx, on_action));
+    // Record the page identity at any count, so a home
+    // that virtualized still breaks the standing key:
+    // coming back below the line to another community
+    // opens at the top, never at a stale offset.
+    props.state.standing_scroll.reset_for(match &props.state.page {
+        Page::Overview => ("communities-overview", ""),
+        Page::Create => ("communities-create", ""),
+        Page::Home { community_id } => ("communities-home", community_id.as_str()),
+    });
     // A virtualized body owns its scroller; wrapping it
     // in the panel scroll would nest two scrollers and
     // paint the window at content height.
     panel = if virtualized {
         panel.child(body)
     } else {
+        // Below the line the standing paint scrolls here
+        // on the keyed handle above.
         panel.child(
             div()
                 .id("communities-scroll")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.standing_scroll.handle())
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
