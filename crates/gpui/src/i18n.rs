@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1816 keys) and the module tables in
+//! this central catalog (1818 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (237
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 571 keys only
+//! keys resolves in both locales, plus 573 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -611,7 +611,9 @@ pub const EN: &[(&str, &str)] = &[
     ("business.hours_open_days_one", "Open 1 day a week"),
     ("business.hours_opens", "Opens"),
     ("business.hours_times_hint", "Enter times as HH:MM, for example 09:00 and 17:00."),
+    ("business.item_link_invalid", "Enter a link address, for example example.com."),
     ("business.item_name_required", "Enter an item name."),
+    ("business.item_price_invalid", "Enter a price as a number, for example 25000."),
     ("business.item_price_required", "Enter a price."),
     ("business.labels_subtitle", "Organize chats and customers"),
     ("business.links_title", "Links"),
@@ -2445,7 +2447,9 @@ pub const ID: &[(&str, &str)] = &[
     ("business.hours_open_days_one", "Buka 1 hari seminggu"),
     ("business.hours_opens", "Buka"),
     ("business.hours_times_hint", "Masukkan waktu dalam format JJ:MM, misalnya 09:00 dan 17:00."),
+    ("business.item_link_invalid", "Masukkan alamat tautan, misalnya example.com."),
     ("business.item_name_required", "Masukkan nama item."),
+    ("business.item_price_invalid", "Masukkan harga sebagai angka, misalnya 25000."),
     ("business.item_price_required", "Masukkan harga."),
     ("business.labels_subtitle", "Atur chat dan pelanggan"),
     ("business.links_title", "Tautan"),
@@ -3938,7 +3942,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1816, "central catalog key count");
+            assert_eq!(table.len(), 1818, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3952,7 +3956,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (571), with no key in two tables: a duplicate would
+        // (573), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -3972,7 +3976,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2053, "1482 egui keys plus 571 GPUI-only");
+        assert_eq!(seen.len(), 2055, "1482 egui keys plus 573 GPUI-only");
     }
 
     #[test]
@@ -4886,11 +4890,14 @@ mod tests {
         // button label, and the shell lane lock gate
         // names its catalog rows at the title, prompt,
         // error, action and field sites over keys the
-        // catalog already carried. 3123 at batch 37: the
+        // catalog already carried. 3126 at batch 37: the
         // chat list lane picker names community.new at
         // its New community row over a key the catalog
-        // already carried.
-        assert_eq!(checked, 3123, "statically named lookup keys scanned");
+        // already carried, and the labels lane catalog
+        // item editor names its two new validation keys
+        // and the catalog edit unavailable line through
+        // the catalog.
+        assert_eq!(checked, 3126, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17172,9 +17179,12 @@ mod tests {
         // lookup sites, the order card business.order
         // sites, and the shell lane lock gate lookup
         // sites and their test literals over keys the
-        // catalog already carried. 7372 at batch 37: the
-        // chat list lane picker community.new site.
-        assert_eq!(checked, 7372, "key-shaped literal sites scanned");
+        // catalog already carried. 7386 at batch 37: the
+        // chat list lane picker community.new site, and
+        // the labels lane two new validation keys with
+        // their catalog rows, lookup and test sites, and
+        // the catalog edit unavailable lookup site.
+        assert_eq!(checked, 7386, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17788,7 +17798,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 571 GPUI-only keys have no file to lock
+        // keys; the 573 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -17812,6 +17822,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x3679_b365_58f8_f8ec, "a table value changed; see the test note");
+        assert_eq!(hash, 0x35cc_7080_e1c2_65f0, "a table value changed; see the test note");
     }
 }

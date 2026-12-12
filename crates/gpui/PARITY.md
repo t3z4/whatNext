@@ -11647,3 +11647,51 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, the picker and create page live
   in a real window, live QR pairing, Windows and
   macOS, and the headless-shots configuration.
+- Batch 37 labels lane (branch `feat/gpui-labels37`
+  over batch 36 `ed15310`), auditing the catalog item
+  editor, the cart checkout and the order detail
+  actions against egui, where the catalog and order
+  dialog stand and the editor, cart and orders list
+  follow the native pages. The editor offered an
+  enabled Save and Delete over no contract command
+  and refused only at the tap, where the cart and
+  the order detail already state their reason up
+  front; it now paints the catalog edit unavailable
+  line, rests Save disabled and stands no Delete
+  until a caller answers available, over one shared
+  business action availability. An item standing
+  only in a collection seeded a blank add form, and
+  a sale item seeded its sale price as the price a
+  save would rewrite; the editor now resolves flat
+  list first, then collections, and seeds the
+  regular price. A typed price only had to be
+  non-empty and a stated link unchecked; both now
+  refuse what cannot read as one number or one
+  plain address, over two new catalog rows in each
+  locale. The cart subtotal summed the priced lines
+  beside an unpriced one, dressing a partial sum as
+  the checkout total; it now states no subtotal
+  until every line is priced in one currency, and
+  the quantity plus rests disabled at the cap
+  instead of tapping into silence. Decline beside a
+  disabled Accept while an order update saves could
+  still fire; both now rest together. The i18n pins
+  settle at 3125 checked and 7385 dotted, 1818
+  central keys and 573 GPUI-only. Gate on the lane
+  box (folk-labels36, ready-cod-52129, rust large
+  aarch64, https clone reset to the pushed branch
+  head, paused after): fmt `--all --check` clean
+  after its two diffs landed, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 929 gpui-app tests passed with
+  the three i18n pin assertions failing on the new
+  keys and sites, the targeted rerun after the pin
+  update passed all 38 business and i18n tests, and
+  the full `headless-shots` run passed 969 (0
+  failed, 1 ignored capture, 2 ignored doc tests). Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint
+  and frame time, the editor, cart and order detail
+  live in a real window, live QR pairing, a real
+  catalog edit, order placement and order update
+  against a contract command that does not stand
+  yet, Windows and macOS.
