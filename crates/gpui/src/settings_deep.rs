@@ -239,8 +239,12 @@ pub enum SettingsPage {
     ManageStorage,
     /// Keyboard shortcuts table.
     Shortcuts,
-    /// Help and feedback page.
+    /// Help and feedback page: an index over the three
+    /// sub-pages below, the egui Help page.
     Help,
+    /// One Help sub-page drilled inside Help, the egui
+    /// About, project and WhatsApp help sub-pages.
+    HelpSub(HelpKind),
     /// whatNext Advanced page. Not a WhatsApp setting.
     Advanced,
     /// whatNext Custom theme page. Not a WhatsApp setting.
@@ -271,6 +275,7 @@ impl SettingsPage {
             Self::ManageStorage => "Manage storage",
             Self::Shortcuts => "Keyboard shortcuts",
             Self::Help => "Help and feedback",
+            Self::HelpSub(kind) => kind.title(),
             Self::Advanced => "Advanced",
             Self::CustomTheme => "Custom theme",
             Self::AppLockSetup => "App lock",
@@ -298,6 +303,7 @@ impl SettingsPage {
             Self::ManageStorage => "settings.manage_storage",
             Self::Shortcuts => "settings.panel_shortcuts",
             Self::Help => "settings.panel_help",
+            Self::HelpSub(kind) => kind.title_key(),
             Self::Advanced => "settings.panel_advanced",
             Self::CustomTheme => "custom_theme.title",
             Self::AppLockSetup => "app_lock.title",
@@ -322,6 +328,7 @@ impl SettingsPage {
             Self::Wallpaper => Some(Self::CustomTheme),
             Self::ManageStorage => Some(Self::Storage),
             Self::NotificationCategory(_) => Some(Self::Notifications),
+            Self::HelpSub(_) => Some(Self::Help),
             _ => Some(Self::Root),
         }
     }
@@ -333,6 +340,45 @@ impl SettingsPage {
     #[must_use]
     pub const fn is_whatnext(self) -> bool {
         matches!(self, Self::Advanced | Self::CustomTheme | Self::AppLockSetup)
+    }
+}
+
+/// One Help sub-page. The egui Help page is an index
+/// over exactly these three, and no sub-page mixes the
+/// two owners: About and the project are this app's,
+/// WhatsApp help is WhatsApp's and Meta's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HelpKind {
+    /// App facts and the Updates group.
+    About,
+    /// The whatNext project doors.
+    Project,
+    /// WhatsApp's own help doors.
+    WhatsApp,
+}
+
+impl HelpKind {
+    /// All sub-pages in the egui index order.
+    pub const ALL: [Self; 3] = [Self::About, Self::Project, Self::WhatsApp];
+
+    /// Index row and sub-page title, the same wording.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::About => "About",
+            Self::Project => "The whatNext project",
+            Self::WhatsApp => "WhatsApp help",
+        }
+    }
+
+    /// Catalog key for [`HelpKind::title`].
+    #[must_use]
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::About => "help_page.about_row",
+            Self::Project => "help_page.group_project",
+            Self::WhatsApp => "help_page.group_whatsapp",
+        }
     }
 }
 
@@ -2201,9 +2247,8 @@ impl SettingsDeepState {
             | SettingsAction::ClearDownloads
             | SettingsAction::ClearChatMedia(_)
             | SettingsAction::OpenHelpCenter
-            | SettingsAction::ContactUs
             | SettingsAction::OpenPrivacyPolicy
-            | SettingsAction::OpenTerms
+            | SettingsAction::OpenRepository
             | SettingsAction::OpenReleases
             | SettingsAction::ReportBug
             | SettingsAction::CheckForUpdates
@@ -2378,12 +2423,10 @@ pub enum SettingsAction {
     },
     /// Help: WhatsApp Help Center (external).
     OpenHelpCenter,
-    /// Help: contact us.
-    ContactUs,
     /// Help: WhatsApp Privacy Policy (external).
     OpenPrivacyPolicy,
-    /// Help: terms (external).
-    OpenTerms,
+    /// Help: the whatNext repository (external).
+    OpenRepository,
     /// Help: whatNext releases (external).
     OpenReleases,
     /// Help: report a bug.
@@ -3047,6 +3090,7 @@ pub fn render<T: 'static>(
         SettingsPage::ManageStorage => manage_storage_body(props, cx, on_action).into_any_element(),
         SettingsPage::Shortcuts => shortcuts_body(props).into_any_element(),
         SettingsPage::Help => help_body(props, cx, on_action).into_any_element(),
+        SettingsPage::HelpSub(kind) => help_sub_body(props, kind, cx, on_action),
         SettingsPage::Advanced => advanced_body(props, cx, on_action).into_any_element(),
         SettingsPage::CustomTheme => custom_theme_body(props, cx, on_action).into_any_element(),
         SettingsPage::AppLockSetup => app_lock_body(props, cx, on_action).into_any_element(),
@@ -6109,6 +6153,12 @@ fn shortcuts_body(props: &SettingsDeepProps<'_>) -> Div {
 // Help and feedback
 // ----------------------------------------------------------------
 
+/// The Help index, the egui page whole: the identity
+/// block (brand disc, wordmark, tagline) over three
+/// chevron rows, one per sub-page. The About row
+/// carries the version as its value and drills to the
+/// About sub-page; it never fires the update check the
+/// flat page wired it to.
 fn help_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -6119,43 +6169,163 @@ fn help_body<T: 'static>(
     div().flex().flex_col().children(vec![
         div()
             .flex()
-            .flex_col()
             .items_center()
-            .gap(px(theme.spacing.s2))
+            .gap(px(theme.spacing.s3))
             .px(px(theme.spacing.s4))
-            .py(px(theme.spacing.s5))
-            .child(avatar_disc(theme, "W", 72.0))
+            .py(px(theme.spacing.s4))
+            .child(avatar_disc(theme, "W", 44.0))
             .child(
                 div()
-                    .pt(px(theme.spacing.s2))
-                    .text_size(px(theme.type_scale.heading))
-                    .child("whatNext"),
-            )
-            .child(
-                div()
-                    .text_color(theme.colors.text_secondary.gpui())
-                    .text_size(px(theme.type_scale.body2))
-                    .child(label("help_page.tagline", "An unofficial WhatsApp client for desktop, written in Rust.", props.locale)),
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme.spacing.half))
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.heading))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("whatNext"),
+                    )
+                    .child(
+                        div()
+                            .text_color(theme.colors.text_secondary.gpui())
+                            .text_size(px(theme.type_scale.body2))
+                            .child(label(
+                                "help_page.tagline",
+                                "An unofficial WhatsApp client for desktop, written in Rust.",
+                                props.locale,
+                            )),
+                    ),
             )
             .into_any_element(),
-        section_label(theme, label("help_page.group_project", "The whatNext project", props.locale)).into_any_element(),
-        nav_row(
-            props,
-            "settings-help-about",
-            Icon::Info,
-            label("privacy.about_row", "About", props.locale),
+        help_index_row(props, HelpKind::About, version, cx, on_action),
+        help_index_row(props, HelpKind::Project, String::new(), cx, on_action),
+        help_index_row(props, HelpKind::WhatsApp, String::new(), cx, on_action),
+    ])
+}
+
+/// One Help index row: title and value stacked, chevron
+/// on the shared right edge, no icon seat, the egui
+/// nav row.
+fn help_index_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    kind: HelpKind,
+    value: String,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let id = match kind {
+        HelpKind::About => "settings-help-about",
+        HelpKind::Project => "settings-help-project",
+        HelpKind::WhatsApp => "settings-help-whatsapp",
+    };
+    row(
+        props,
+        id.into(),
+        None,
+        label(kind.title_key(), kind.title(), props.locale).to_string(),
+        value,
+        Trailing::Chevron,
+        false,
+        SettingsAction::OpenPage(SettingsPage::HelpSub(kind)),
+        cx,
+        on_action,
+    )
+}
+
+/// One Help sub-page drilled inside the index.
+fn help_sub_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    kind: HelpKind,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    match kind {
+        HelpKind::About => help_about_body(props, cx, on_action).into_any_element(),
+        HelpKind::Project => help_project_body(props, cx, on_action).into_any_element(),
+        HelpKind::WhatsApp => help_whatsapp_body(props, cx, on_action).into_any_element(),
+    }
+}
+
+/// A static fact whose value wraps whole under its
+/// title, the egui built-with and unofficial rows.
+fn help_fact_block(theme: Theme, title: &'static str, body: &'static str) -> AnyElement {
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.half))
+        .child(div().text_size(px(theme.type_scale.body)).child(title))
+        .child(
+            div()
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .child(body),
+        )
+        .into_any_element()
+}
+
+/// The About sub-page: the app facts (version,
+/// license, creator, built with, the unofficial
+/// note), then the Updates group, so the update dot
+/// on the Help root row lands on the status and the
+/// action it points at, the egui sub-page.
+fn help_about_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let version = props.version.unwrap_or("").to_string();
+    div().flex().flex_col().children(vec![
+        value_row(
+            theme,
+            label("about_page.version", "Version", props.locale),
             version,
-            SettingsAction::CheckForUpdates,
-            cx,
-            on_action,
         ),
+        value_row(
+            theme,
+            label("about_page.license", "License", props.locale),
+            "MIT".to_string(),
+        ),
+        value_row(
+            theme,
+            label("about_page.created_by", "Created by", props.locale),
+            "t3z4".to_string(),
+        ),
+        help_fact_block(
+            theme,
+            label("about_page.built_with", "Built with", props.locale),
+            label(
+                "about_page.built_with_summary",
+                "egui and eframe for the interface, whatsapp-rust for the WhatsApp protocol, rusqlite and SQLCipher for the local archive.",
+                props.locale,
+            ),
+        ),
+        help_fact_block(
+            theme,
+            label("about_page.unofficial", "Unofficial client", props.locale),
+            label(
+                "about_page.unofficial_body",
+                "whatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \"WhatsApp\" is a trademark of its respective owner.",
+                props.locale,
+            ),
+        ),
+        section_label(theme, label("about_page.updates", "Updates", props.locale))
+            .into_any_element(),
         nav_row(
             props,
             "settings-help-updates",
             Icon::Update,
             label("about_page.check_updates", "Check for updates", props.locale),
             if props.update_available {
-                label("about_page.status_available_generic", "A new version is available.", props.locale).to_string()
+                label(
+                    "about_page.status_available_generic",
+                    "A new version is available.",
+                    props.locale,
+                )
+                .to_string()
             } else {
                 String::new()
             },
@@ -6167,28 +6337,35 @@ fn help_body<T: 'static>(
             props,
             "settings-help-auto-check",
             label("about_page.auto_check", "Automatic checks", props.locale),
-            label("about_page.auto_check_caption", "Check for a new version once a day on launch", props.locale),
+            label(
+                "about_page.auto_check_caption",
+                "Check for a new version once a day on launch",
+                props.locale,
+            ),
             SettingToggle::UpdateAutoCheck,
             cx,
             on_action,
         ),
         // The two desktop-behaviour switches, in the egui
         // About page's order. They are this app's own
-        // behaviour, not WhatsApp settings, so they stand
-        // with the project rows, never on a WhatsApp page,
-        // and never only in the tray menu: that menu exists
-        // only while the tray setting is on and a host is
+        // behaviour, not WhatsApp settings, and never
+        // only in the tray menu: that menu exists only
+        // while the tray setting is on and a host is
         // present, so the switch could never turn itself
-        // back on from there. The tray caption departs from
-        // the egui wording on purpose: gpui-ce 0.2.2 has no
-        // window hide API, so closing quits in this build
-        // and the caption says so instead of promising a
-        // hide to the tray.
+        // back on from there. The tray caption departs
+        // from the egui wording on purpose: gpui-ce 0.2.2
+        // has no window hide API, so closing quits in
+        // this build and the caption says so instead of
+        // promising a hide to the tray.
         switch_row(
             props,
             "settings-help-autostart",
             label("about_page.autostart", "Start at login", props.locale),
-            label("about_page.autostart_caption", "Launch whatNext automatically when you log in to this computer", props.locale),
+            label(
+                "about_page.autostart_caption",
+                "Launch whatNext automatically when you log in to this computer",
+                props.locale,
+            ),
             SettingToggle::Autostart,
             cx,
             on_action,
@@ -6197,8 +6374,35 @@ fn help_body<T: 'static>(
             props,
             "settings-help-tray",
             label("about_page.tray", "Keep whatNext in the system tray", props.locale),
-            label("about_page.tray_caption_deep", "Show the tray icon with Open and Quit while whatNext runs. Closing the window still quits in this build", props.locale),
+            label(
+                "about_page.tray_caption_deep",
+                "Show the tray icon with Open and Quit while whatNext runs. Closing the window still quits in this build",
+                props.locale,
+            ),
             SettingToggle::TrayResidence,
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+/// The project sub-page: this project's own doors, the
+/// repository, its releases, and the bug report under
+/// the contact title, the egui rows.
+fn help_project_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let repo = core::crash::GITHUB_REPO;
+    div().flex().flex_col().children(vec![
+        nav_row(
+            props,
+            "settings-help-repository",
+            Icon::Document,
+            "GitHub",
+            format!("github.com/{repo}"),
+            SettingsAction::OpenRepository,
             cx,
             on_action,
         ),
@@ -6207,7 +6411,7 @@ fn help_body<T: 'static>(
             "settings-help-releases",
             Icon::Document,
             label("help_page.releases", "Releases", props.locale),
-            String::new(),
+            format!("github.com/{repo}/releases"),
             SettingsAction::OpenReleases,
             cx,
             on_action,
@@ -6216,16 +6420,34 @@ fn help_body<T: 'static>(
             props,
             "settings-help-report",
             Icon::BugReport,
-            label("about_page.report_bug", "Report a bug", props.locale),
-            String::new(),
+            label("help_page.contact_us", "Contact us", props.locale),
+            label("about_page.report_bug", "Report a bug", props.locale).to_string(),
             SettingsAction::ReportBug,
             cx,
             on_action,
         ),
-        section_label(theme, label("help_page.group_whatsapp", "WhatsApp help", props.locale)).into_any_element(),
+    ])
+}
+
+/// The WhatsApp help sub-page: WhatsApp's own doors,
+/// under the note that keeps the two owners apart.
+/// No terms row and no contact row stand here; the
+/// egui page carries the Help Center and the Privacy
+/// Policy only, each with its address as the value.
+fn help_whatsapp_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    div().flex().flex_col().children(vec![
         prose(
             theme,
-            label("help_page.whatsapp_note", "WhatsApp's and Meta's own pages. They cover the WhatsApp service and your WhatsApp account, not this app.", props.locale),
+            label(
+                "help_page.whatsapp_note",
+                "WhatsApp's and Meta's own pages. They cover the WhatsApp service and your WhatsApp account, not this app.",
+                props.locale,
+            ),
         )
         .into_any_element(),
         nav_row(
@@ -6233,18 +6455,8 @@ fn help_body<T: 'static>(
             "settings-help-center",
             "?",
             label("help_page.help_center", "Help Center", props.locale),
-            String::new(),
+            ["faq", "whatsapp", "com"].join("."),
             SettingsAction::OpenHelpCenter,
-            cx,
-            on_action,
-        ),
-        nav_row(
-            props,
-            "settings-help-contact",
-            Icon::Mail,
-            label("help_page.contact_us", "Contact us", props.locale),
-            String::new(),
-            SettingsAction::ContactUs,
             cx,
             on_action,
         ),
@@ -6253,26 +6465,11 @@ fn help_body<T: 'static>(
             "settings-help-privacy-policy",
             Icon::Shield,
             label("help_page.privacy_policy", "Privacy Policy", props.locale),
-            String::new(),
+            ["whatsapp", "com/legal/privacy-policy"].join("."),
             SettingsAction::OpenPrivacyPolicy,
             cx,
             on_action,
         ),
-        nav_row(
-            props,
-            "settings-help-terms",
-            Icon::Document,
-            label("help_page.terms", "Terms and privacy policy", props.locale),
-            String::new(),
-            SettingsAction::OpenTerms,
-            cx,
-            on_action,
-        ),
-        prose(
-            theme,
-            label("help_page.unofficial_note", "whatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc.", props.locale),
-        )
-        .into_any_element(),
     ])
 }
 
@@ -8433,6 +8630,59 @@ mod tests {
     }
 
     #[test]
+    fn help_page_matches_the_egui_anatomy() {
+        // The egui Help page whole: an index over About,
+        // the project and WhatsApp help in that order,
+        // each drilling inside Help and back to the
+        // index. The About row carries the version and
+        // opens its sub-page; the flat page wired it to
+        // the update check and mixed both owners' doors
+        // with a terms row and a contact row the egui
+        // page does not carry.
+        let titles: Vec<&str> = HelpKind::ALL.iter().map(|kind| kind.title()).collect();
+        assert_eq!(titles, ["About", "The whatNext project", "WhatsApp help"]);
+        for kind in HelpKind::ALL {
+            let page = SettingsPage::HelpSub(kind);
+            assert_eq!(page.parent(), Some(SettingsPage::Help));
+            assert_eq!(page.title(), kind.title());
+            assert_eq!(page.title_key(), kind.title_key());
+        }
+        let mut state = SettingsDeepState { page: SettingsPage::Help, ..Default::default() };
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::HelpSub(HelpKind::About))));
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Help);
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn help_body").expect("help index");
+        let end = start + src[start..].find("fn advanced_body").expect("advanced body");
+        let body = &src[start..end];
+        let order = [
+            "settings-help-about",
+            "settings-help-project",
+            "settings-help-whatsapp",
+            "settings-help-updates",
+            "settings-help-repository",
+            "settings-help-releases",
+            "settings-help-report",
+            "settings-help-center",
+            "settings-help-privacy-policy",
+        ];
+        let positions: Vec<usize> =
+            order.iter().map(|id| body.find(id).expect("row stands")).collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui row order");
+        for gone in [
+            concat!("help_page.", "terms"),
+            concat!("help_page.", "unofficial_note"),
+            concat!("SettingsAction::", "ContactUs"),
+            concat!("SettingsAction::", "OpenTerms"),
+        ] {
+            assert!(!body.contains(gone), "{gone} stays off the Help page");
+        }
+        // The index About row drills; only the About
+        // sub-page's updates row checks for updates.
+        assert_eq!(body.matches("CheckForUpdates").count(), 1);
+    }
+
+    #[test]
     fn storage_math_and_byte_formatting() {
         let usage = StorageUsage {
             chats_bytes: 512,
@@ -8499,6 +8749,9 @@ mod tests {
             SettingsPage::ManageStorage,
             SettingsPage::Shortcuts,
             SettingsPage::Help,
+            SettingsPage::HelpSub(HelpKind::About),
+            SettingsPage::HelpSub(HelpKind::Project),
+            SettingsPage::HelpSub(HelpKind::WhatsApp),
             SettingsPage::Advanced,
             SettingsPage::CustomTheme,
             SettingsPage::AppLockSetup,
@@ -8551,7 +8804,7 @@ mod tests {
             "settings.media_auto_download_note",
             "settings.storage_note",
             "settings.download_wifi_mobile",
-            "help_page.unofficial_note",
+            "about_page.unofficial_body",
             "app_lock.caption",
         ] {
             pairs.push((key, i18n::t(key, Locale::En)));

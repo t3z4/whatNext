@@ -12577,3 +12577,46 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 41 shell lane (branch `feat/gpui-shell41` over
+  batch 40 `134d914`), auditing the settings shell
+  against the egui settings pages. Chats,
+  notifications and privacy stood at parity; the
+  Help page did not. It painted one flat list mixing
+  both owners' doors, its About row fired the update
+  check instead of opening anything, the app facts
+  (version, license, creator, built with, the
+  unofficial note) stood nowhere, and a terms row
+  and a contact row duplicated doors the egui page
+  does not carry. The page now slices to the egui
+  anatomy whole: the identity block over an index of
+  About (the version as its value), the whatNext
+  project and WhatsApp help, each drilling inside
+  Help and back to the index. About carries the
+  facts and then the Updates group with the check,
+  automatic checks, autostart and tray switches, so
+  the update dot on the Help root row lands on the
+  action it points at. The project sub-page carries
+  the repository, releases and the bug report under
+  the contact title; the WhatsApp sub-page carries
+  the owner note, Help Center and Privacy Policy
+  with their addresses as values, and the terms and
+  contact actions retire. One anatomy test locks the
+  index order, the drill and back step, the row
+  order and the retired doors, and the i18n pins
+  move to 3055 checked and 7358 dotted for the fact
+  and project lookup sites over the retired terms
+  and unofficial note sites. Gate on the lane box
+  (folk-shell41, aware-quail-48816, rust large
+  aarch64, https clone reset to `134d914` plus the
+  lane patch with sha256
+  fa670341f06c2c76922a75a34bb29e2da39874a93f6ad6981c0090f561f3a4be
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean, 969 gpui-app tests passed (968 before, 1
+  new; 0 failed, 2 ignored doc tests). Still
+  UNVERIFIED: native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing, the
+  external Help doors opening in a real browser,
+  Windows and macOS.

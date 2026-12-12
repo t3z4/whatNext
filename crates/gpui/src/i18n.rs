@@ -4949,8 +4949,13 @@ mod tests {
         // history rows and their pages as statically
         // named lookups, the theme page keeps its radios
         // alone, and the wallpaper row lands under
-        // custom theme.
-        assert_eq!(checked, 3049, "statically named lookup keys scanned");
+        // custom theme. 3055 at batch 41: the shell
+        // lane Help index and sub-pages name the about
+        // facts, updates group and project rows at six
+        // more sites than the flat page they replace,
+        // over the retired terms and unofficial note
+        // lookups.
+        assert_eq!(checked, 3055, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17259,8 +17264,12 @@ mod tests {
         // replace, and the shell lane chats slice
         // retires the wallpaper, font size, backup and
         // history key literal sites over the anatomy
-        // test and the custom theme wallpaper row.
-        assert_eq!(checked, 7352, "key-shaped literal sites scanned");
+        // test and the custom theme wallpaper row. 7358
+        // at batch 41: the shell lane Help sub-pages
+        // name the about fact and project key literal
+        // sites over the retired terms and unofficial
+        // note sites.
+        assert_eq!(checked, 7358, "key-shaped literal sites scanned");
     }
 
     #[test]
