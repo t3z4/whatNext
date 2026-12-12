@@ -256,6 +256,24 @@ fn chat_photo_source(chat: &crate::model::Chat) -> Option<ImageSource> {
     chat.photo.as_deref().and_then(crate::avatar::photo_source)
 }
 
+/// The Lists intro illustration: the egui shell's
+/// contact-filters pictogram asset at its display size
+/// (240 by 120), through the avatar facade's sniffing.
+/// The bytes are the native raster the egui popup
+/// paints, never a drawn stand-in.
+fn lists_intro_illustration() -> gpui::AnyElement {
+    const PNG: &[u8] = include_bytes!("../../app/assets/empty-states/lists-intro.png");
+    match crate::avatar::photo_source(PNG) {
+        Some(source) => gpui::img(source)
+            .w(px(240.0))
+            .h(px(120.0))
+            .flex_none()
+            .object_fit(gpui::ObjectFit::Contain)
+            .into_any_element(),
+        None => div().w(px(240.0)).h(px(120.0)).flex_none().into_any_element(),
+    }
+}
+
 /// The local camera preview frame as an image source:
 /// decoded RGBA pixels encoded once for the image
 /// facade. A malformed frame (zero size, short buffer)
@@ -2337,6 +2355,10 @@ enum DialogKind {
         action: ConfirmAction,
     },
     Shortcuts,
+    /// The Lists intro (WAWebListsIntroPopup): shown by
+    /// the new-list door while no custom list exists;
+    /// Continue opens the create page.
+    ListsIntro,
 }
 
 /// The one undo a standing toast can offer. Archive
@@ -2953,6 +2975,10 @@ pub struct Shell {
     /// stands open (the egui create page's emoji button;
     /// a pick appends to the name).
     channels_emoji_open: bool,
+    /// The lists create name field's emoji picker stands
+    /// open; a pick appends to the list name, the egui
+    /// create page rule.
+    lists_emoji_open: bool,
     /// The create channel page's picked picture, prepared
     /// square JPEG bytes; the disc previews them through
     /// the draft. The create command carries no photo, so
@@ -3354,6 +3380,7 @@ impl Shell {
             toast_timer: None,
             emoji_open: false,
             channels_emoji_open: false,
+            lists_emoji_open: false,
             channel_create_picture: None,
             pending_channel_create_picture: None,
             community_create_picture: None,
@@ -4091,6 +4118,7 @@ impl Shell {
         self.toast_timer = None;
         self.emoji_open = false;
         self.channels_emoji_open = false;
+        self.lists_emoji_open = false;
         self.channel_create_picture = None;
         self.pending_channel_create_picture = None;
         self.community_create_picture = None;
@@ -5879,6 +5907,11 @@ impl Shell {
                 && self.destination != Destination::Surface(Surface::Lock)
                 && (self.panel_is(Destination::Surface(Surface::Channels))
                     || self.channels_state.sheet != channels::Sheet::None))
+            || (self.lists_emoji_open
+                && self.gate.is_none()
+                && self.panel_is(Destination::Business)
+                && self.business_state.page == business::BusinessPage::ListsCreate
+                && !self.business_state.lists_create.picker_open)
     }
 
     /// Whether the status overlay that can open the
@@ -6106,6 +6139,14 @@ impl Shell {
                 && self.destination == Destination::Surface(Surface::Channels))
         {
             self.channels_emoji_open = false;
+            released = true;
+        }
+        if self.lists_emoji_open
+            && !(self.panel_is(Destination::Business)
+                && self.business_state.page == business::BusinessPage::ListsCreate
+                && !self.business_state.lists_create.picker_open)
+        {
+            self.lists_emoji_open = false;
             released = true;
         }
         // A bulk selection paints only in the Chats
@@ -8552,19 +8593,17 @@ impl Shell {
                         self.prune_selection();
                         cx.notify();
                     }
-                    // The new-list door opens the label
-                    // editor: the created label files
-                    // unclassified, which the custom-list
-                    // rule reads as a list, so it lands
-                    // in this dropdown. The egui lists
-                    // intro and people picker page is not
-                    // ported yet.
+                    // The new-list door, the egui Lists
+                    // rule: while no custom list exists
+                    // the intro dialog opens first; with
+                    // lists present it goes straight to
+                    // the create page.
                     None => {
-                        self.business_browse_chat = None;
-                        self.business_state.label_draft = business::LabelDraft::default();
-                        self.business_state.save_failed = None;
-                        self.business_state.page = business::BusinessPage::LabelEditor;
-                        self.go(Destination::Business, cx);
+                        if self.backend.labels().iter().any(|label| label.is_custom_list()) {
+                            self.open_lists_create(cx);
+                        } else {
+                            self.open_dialog(DialogKind::ListsIntro, cx);
+                        }
                     }
                 }
             }
@@ -8697,6 +8736,51 @@ impl Shell {
             .map(|message| message.body.clone())
     }
 
+    /// Opens the lists create page on a fresh draft,
+    /// the egui `open_lists_create` create half.
+    fn open_lists_create(&mut self, cx: &mut Context<Self>) {
+        self.business_browse_chat = None;
+        self.business_state.lists_create = business::ListsCreateDraft::default();
+        self.business_state.save_failed = None;
+        self.business_state.page = business::BusinessPage::ListsCreate;
+        self.go(Destination::Business, cx);
+    }
+
+    /// Creates the list from the draft through the port
+    /// save path (color 5, stamped a custom list), tags
+    /// the picked chats through the same toggle the
+    /// label picker uses, and returns to the chat list,
+    /// the egui `submit_lists_create`. A refused save
+    /// keeps the page open with its words in place.
+    fn submit_lists_create(&mut self, cx: &mut Context<Self>) {
+        let draft = self.business_state.lists_create.clone();
+        let name = draft.name.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        match self.backend.create_list(&name) {
+            Ok(id) => {
+                for chat_id in &draft.picked {
+                    let _ = self.backend.set_chat_label(&id, *chat_id, true);
+                }
+                self.business_state.lists_create = business::ListsCreateDraft::default();
+                self.business_state.save_failed = None;
+                self.lists_emoji_open = false;
+                self.drain_backend_events();
+                self.go(Destination::Chats, cx);
+            }
+            Err(error) => {
+                let message = error.to_string();
+                self.business_state.save_failed = Some(if message.contains("in use") {
+                    business::label_error_text("labels.name_in_use", self.locale).to_owned()
+                } else {
+                    message
+                });
+            }
+        }
+        cx.notify();
+    }
+
     /// A retry gesture against the standing lists: ask
     /// the backend for fresh channel, community and
     /// profile data and repaint from whatever lands. The
@@ -8738,6 +8822,8 @@ impl Shell {
         self.dialog_state.focus_count =
             if matches!(kind, DialogKind::Confirm { action: ConfirmAction::ClearChat(_), .. }) {
                 3
+            } else if matches!(kind, DialogKind::ListsIntro) {
+                1
             } else {
                 2
             };
@@ -8924,8 +9010,10 @@ impl Shell {
             }
             DialogAction::Confirm => {
                 let kind = self.close_dialog();
-                if let Some(DialogKind::Confirm { action, .. }) = kind {
-                    self.run_confirm(action, cx);
+                match kind {
+                    Some(DialogKind::Confirm { action, .. }) => self.run_confirm(action, cx),
+                    Some(DialogKind::ListsIntro) => self.open_lists_create(cx),
+                    _ => {}
                 }
                 cx.notify();
             }
@@ -9599,7 +9687,7 @@ impl Shell {
             bug_center: self.bug_open,
             crash_dialog: self.crash.is_some(),
             update_dialog: self.update_dialog_open,
-            emoji_panel: self.emoji_open || self.channels_emoji_open,
+            emoji_panel: self.emoji_open || self.channels_emoji_open || self.lists_emoji_open,
             active_call: self.calls_state.active.is_some(),
             status_overlay: self.status_state.overlay_open(),
             about_dialog: self.profile_editor.about_dialog.is_some(),
@@ -9630,7 +9718,7 @@ impl Shell {
             menu: self.menu.is_some(),
             account_menu: self.account_open,
             attach_menu: self.attach_state.open,
-            channels_emoji: self.channels_emoji_open,
+            channels_emoji: self.channels_emoji_open || self.lists_emoji_open,
             emoji_panel: self.emoji_open,
             photo_editor: self.photo_editor.is_some(),
         }
@@ -12247,6 +12335,11 @@ impl Shell {
                 edit(&mut state.label_draft.name);
                 business::cap_label_name(&mut state.label_draft.name);
             }
+            business::FieldId::ListsName => {
+                edit(&mut state.lists_create.name);
+                business::cap_label_name(&mut state.lists_create.name);
+            }
+            business::FieldId::ListsPickerSearch => edit(&mut state.lists_create.picker_search),
             business::FieldId::Profile(profile_field) => {
                 let draft = &mut state.profile_draft;
                 match profile_field {
@@ -12496,6 +12589,14 @@ impl Shell {
                     ) =>
             {
                 self.close_business_browse(cx);
+                return;
+            }
+            BusinessAction::Back
+                if self.business_state.page == business::BusinessPage::ListsCreate
+                    && self.business_state.lists_create.picker_open =>
+            {
+                self.business_state.apply(action.clone());
+                cx.notify();
                 return;
             }
             BusinessAction::Back if self.business_state.page.parent().is_none() => {
@@ -12806,7 +12907,8 @@ impl Shell {
             }
             BusinessAction::SaveProfile => {
                 if let Some(error) = self.business_state.profile_draft.validation_error() {
-                    self.business_state.save_failed = Some(error.to_owned());
+                    self.business_state.save_failed =
+                        Some(business::validation_error_text(error, self.locale).to_owned());
                     cx.notify();
                     return;
                 }
@@ -12845,7 +12947,8 @@ impl Shell {
             }
             BusinessAction::SaveHours => {
                 if let Some(error) = self.business_state.hours_draft.validation_error() {
-                    self.business_state.save_failed = Some(error.to_owned());
+                    self.business_state.save_failed =
+                        Some(business::validation_error_text(error, self.locale).to_owned());
                     cx.notify();
                     return;
                 }
@@ -12897,6 +13000,11 @@ impl Shell {
                         cx,
                     );
                 }
+            }
+            BusinessAction::CreateList => self.submit_lists_create(cx),
+            BusinessAction::PickListsEmoji => {
+                self.lists_emoji_open = !self.lists_emoji_open;
+                cx.notify();
             }
             BusinessAction::SaveLabel => {
                 let draft = self.business_state.label_draft.clone();
@@ -15043,6 +15151,30 @@ impl Shell {
 
     /// Standing labels as the label surfaces paint them,
     /// counted from the port associations.
+    /// The lists member picker roster, the egui
+    /// `lists_create_roster`: people and groups in
+    /// roster order, archived and locked chats excluded
+    /// (the picker paints titles with no folder check),
+    /// channels never list members.
+    fn lists_roster(&self) -> Vec<business::ListsRosterRow> {
+        self.model()
+            .chats()
+            .iter()
+            .filter(|chat| {
+                !chat.archived
+                    && !chat.locked
+                    && matches!(chat.kind, ChatKind::Direct | ChatKind::Group)
+            })
+            .map(|chat| business::ListsRosterRow {
+                chat_id: chat.id,
+                name: chat.name.clone(),
+                group: chat.is_group(),
+                avatar_seed: chat.avatar_seed,
+                photo: chat_photo_source(chat),
+            })
+            .collect()
+    }
+
     fn label_props(&self) -> Vec<business::Label> {
         self.backend
             .labels()
@@ -17202,7 +17334,13 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::PickEmoji(glyph) => {
-                if self.channels_emoji_open {
+                if self.lists_emoji_open {
+                    // The egui create page rule: a pick
+                    // appends to the list name.
+                    self.business_state.lists_create.name.push_str(&glyph);
+                    business::cap_label_name(&mut self.business_state.lists_create.name);
+                    self.lists_emoji_open = false;
+                } else if self.channels_emoji_open {
                     // The egui create page rule: a pick
                     // appends to the channel name.
                     self.channels_state.create.name.push_str(&glyph);
@@ -21898,6 +22036,7 @@ impl Shell {
                 }
                 EscapeLayer::ChannelsEmoji => {
                     self.channels_emoji_open = false;
+                    self.lists_emoji_open = false;
                 }
                 EscapeLayer::EmojiPanel => {
                     self.emoji_open = false;
@@ -22048,6 +22187,18 @@ impl Shell {
         {
             self.close_business_browse(cx);
             return;
+        } else if self.panel_is(Destination::Business)
+            && self.business_state.page == business::BusinessPage::ListsCreate
+            && self.business_state.lists_create.picker_open
+        {
+            // The picker peels first: a standing query
+            // clears, then the picker steps back to the
+            // create page, the egui picker Escape rule.
+            if self.business_state.lists_create.picker_search.is_empty() {
+                self.business_state.apply(BusinessAction::Back);
+            } else {
+                self.business_state.lists_create.picker_search.clear();
+            }
         } else if self.panel_is(Destination::Business)
             && self.business_state.page.parent().is_some()
         {
@@ -22376,9 +22527,11 @@ impl Shell {
                                     ..
                                 })
                             );
-                            let action = match (clear, self.dialog_state.focus_index) {
-                                (_, 0) => DialogAction::Cancel,
-                                (true, 1) => DialogAction::ToggleCheckbox,
+                            let intro = matches!(self.dialog, Some(DialogKind::ListsIntro));
+                            let action = match (clear, intro, self.dialog_state.focus_index) {
+                                (_, true, _) => DialogAction::Confirm,
+                                (_, _, 0) => DialogAction::Cancel,
+                                (true, _, 1) => DialogAction::ToggleCheckbox,
                                 _ => DialogAction::Confirm,
                             };
                             self.on_dialog_action(action, cx);
@@ -23065,7 +23218,7 @@ impl Shell {
                 self.text_target,
                 top_layer,
                 self.profile_editor.about_dialog.is_some(),
-                self.channels_emoji_open,
+                self.channels_emoji_open || self.lists_emoji_open,
             );
             match key {
                 "escape" => self.escape(cx),
@@ -24424,6 +24577,13 @@ impl Shell {
                 let quick_replies =
                     if browse.is_some() { Vec::new() } else { self.business_quick_reply_props() };
                 let labels = if browse.is_some() { Vec::new() } else { self.label_props() };
+                let lists_roster = if browse.is_none()
+                    && self.business_state.page == business::BusinessPage::ListsCreate
+                {
+                    self.lists_roster()
+                } else {
+                    Vec::new()
+                };
                 let business_name = match browse {
                     Some(chat_id) => {
                         self.model().chat(chat_id).map(|chat| chat.name.clone()).unwrap_or_default()
@@ -24452,6 +24612,7 @@ impl Shell {
                     order_load: order_load.as_ref(),
                     quick_replies: &quick_replies,
                     labels: &labels,
+                    lists_roster: &lists_roster,
                     payments: &self.business_payments,
                     payment_methods: &[],
                     payment_history: &[],
@@ -26139,8 +26300,117 @@ impl Shell {
                 )
             }
             DialogKind::Shortcuts => self.shortcuts_dialog(theme, cx),
+            DialogKind::ListsIntro => self.lists_intro_dialog(theme, cx),
         };
         Some(deferred(element).with_priority(3).into_any_element())
+    }
+
+    /// The Lists intro dialog, the egui
+    /// WAWebListsIntroPopup whole: the contact-filters
+    /// illustration centred over the centred title, the
+    /// three icon rows, and the Continue pill at the
+    /// bottom right. A backdrop press or Escape
+    /// dismisses without opening the create page;
+    /// Continue opens it.
+    fn lists_intro_dialog(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let colors = theme.colors;
+        let rows: Vec<_> = [
+            (Icon::SwitchAccount, "lists.intro_filters"),
+            (Icon::LockPerson, "lists.intro_private"),
+            (Icon::Settings, "lists.intro_edit"),
+        ]
+        .into_iter()
+        .map(|(icon, key)| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .size(px(28.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icons::element_resting(icon, 24.0, colors.text_secondary)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .child(i18n::t(key, self.locale)),
+                )
+        })
+        .collect();
+        let width = 400.0_f32.min((self.platform.window.width - 32.0).max(280.0));
+        div()
+            .absolute()
+            .top(px(0.0))
+            .left(px(0.0))
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(colors.modal_backdrop.gpui())
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.close_dialog();
+                    cx.notify();
+                }),
+            )
+            .child(
+                primitives::surface(theme)
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|_shell, _event, _window, cx| cx.stop_propagation()),
+                    )
+                    .w(px(width))
+                    .p(px(theme.layout.dialog_padding))
+                    .flex()
+                    .flex_col()
+                    .child(div().flex().justify_center().child(lists_intro_illustration()))
+                    .child(
+                        div()
+                            .pt(px(theme.spacing.s4))
+                            .text_center()
+                            .text_size(px(theme.type_scale.dialog_title))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(i18n::t("lists.intro_title", self.locale)),
+                    )
+                    .child(
+                        div()
+                            .pt(px(theme.spacing.s6))
+                            .flex()
+                            .flex_col()
+                            .gap(px(theme.spacing.s3))
+                            .children(rows),
+                    )
+                    .child(
+                        div().pt(px(theme.spacing.s4)).flex().justify_end().child(
+                            div()
+                                .id("lists-intro-continue")
+                                .role(gpui::Role::Button)
+                                .aria_label(i18n::t("lists.continue", self.locale))
+                                .px(px(theme.spacing.s5))
+                                .py(px(theme.spacing.s2_5))
+                                .rounded(px(theme.radius.button_medium))
+                                .bg(colors.accent.gpui())
+                                .text_color(colors.on_accent.gpui())
+                                .text_size(px(theme.type_scale.body2))
+                                .font_weight(FontWeight::MEDIUM)
+                                .cursor_pointer()
+                                .when(self.dialog_state.focus_index == 0, |pill| {
+                                    pill.border_1().border_color(colors.text_primary.gpui())
+                                })
+                                .child(i18n::t("lists.continue", self.locale))
+                                .on_click(cx.listener(|shell, _event, _window, cx| {
+                                    shell.on_dialog_action(DialogAction::Confirm, cx);
+                                })),
+                        ),
+                    ),
+            )
     }
 
     fn shortcuts_dialog(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
@@ -26247,9 +26517,9 @@ impl Shell {
     }
 
     fn emoji_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        if self.channels_emoji_open {
-            // The create channel name field's picker,
-            // over the channels panel.
+        if self.channels_emoji_open || self.lists_emoji_open {
+            // The create name field's picker (channel or
+            // list), over its panel.
             let emojis = emoji_entries(self.locale);
             let mut props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
             props.locale = self.locale;

@@ -234,6 +234,94 @@ pub fn store_account_sets(store: Arc<std::sync::Mutex<store::Store>>) -> Account
     }
 }
 
+/// The label set as the encrypted archive holds it:
+/// definitions plus chat and message associations, the
+/// egui `load_business_archive` seed the sync events then
+/// correct. `definitions_loaded` is false when the
+/// definitions read failed: the associations still file,
+/// but no orphan prune runs against an empty definition
+/// list that says nothing about them, the egui rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LabelArchive {
+    /// Whether the definitions read succeeded.
+    pub definitions_loaded: bool,
+    /// Label definitions in id order.
+    pub labels: Vec<backend::LiveLabel>,
+    /// Chat associations as (label id, chat JID) pairs.
+    pub chat_labels: Vec<(String, String)>,
+    /// Message associations as (label id, chat JID,
+    /// message id) triples.
+    pub message_labels: Vec<(String, String, String)>,
+}
+
+/// Archive persistence for the label set as the adapter
+/// consumes it: load once at attach, then write through
+/// on every sync adoption (a definition report, an
+/// association report, a deletion), never on an
+/// optimistic own write, whose failure rollback the
+/// archive must not need to undo, the egui discipline.
+/// Closures, not the store type, for the same reason
+/// [`ArchiveSearch`] is one.
+type ChatLabelWriter = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
+type MessageLabelWriter = Arc<dyn Fn(&str, &str, &str, bool) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct LabelArchiveStore {
+    /// The launch seed.
+    pub load: Arc<dyn Fn() -> LabelArchive + Send + Sync>,
+    /// Insert or replace one definition.
+    pub save_label: Arc<dyn Fn(&backend::LiveLabel) + Send + Sync>,
+    /// Delete one definition and its associations.
+    pub delete_label: Arc<dyn Fn(&str) + Send + Sync>,
+    /// Set or clear one chat association.
+    pub set_chat_label: ChatLabelWriter,
+    /// Set or clear one message association.
+    pub set_message_label: MessageLabelWriter,
+}
+
+/// Binds label persistence to a real [`store::Store`]:
+/// the definitions and associations tables the egui
+/// shell writes through.
+#[cfg(feature = "archive")]
+#[must_use]
+pub fn store_labels(store: Arc<std::sync::Mutex<store::Store>>) -> LabelArchiveStore {
+    let load_store = store.clone();
+    let save_store = store.clone();
+    let delete_store = store.clone();
+    let chat_store = store.clone();
+    LabelArchiveStore {
+        load: Arc::new(move || {
+            let store = load_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (definitions_loaded, labels) = match store.labels() {
+                Ok(labels) => (true, labels),
+                Err(_) => (false, Vec::new()),
+            };
+            LabelArchive {
+                definitions_loaded,
+                labels,
+                chat_labels: store.chat_labels().unwrap_or_default(),
+                message_labels: store.message_labels().unwrap_or_default(),
+            }
+        }),
+        save_label: Arc::new(move |label| {
+            let store = save_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = store.set_label(label);
+        }),
+        delete_label: Arc::new(move |label_id| {
+            let store = delete_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = store.delete_label(label_id);
+        }),
+        set_chat_label: Arc::new(move |label_id, chat_jid, labeled| {
+            let store = chat_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = store.set_chat_label(label_id, chat_jid, labeled);
+        }),
+        set_message_label: Arc::new(move |label_id, chat_jid, message_id, labeled| {
+            let store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = store.set_message_label(label_id, chat_jid, message_id, labeled);
+        }),
+    }
+}
+
 /// Binds archive search to a real [`store::Store`]. Store
 /// errors travel as the closure's error so the shell paints
 /// a failed state with its retry, never no results.
@@ -1693,6 +1781,17 @@ pub struct LiveBackend {
     /// Minted label id counter, the egui
     /// `next_business_id` sequence.
     label_id_counter: u64,
+    /// Ids sync reported deleted this session: a late
+    /// association report naming one is refused, so a
+    /// deleted label's tags never revive if the id is
+    /// minted again, the egui `deleted_label_ids` set. A
+    /// definition report for the id clears it.
+    deleted_label_ids: HashSet<String>,
+    /// Encrypted-archive persistence for the label set,
+    /// when the host attached it. Without it (demo,
+    /// tests, a build with no archive) the set fills
+    /// from sync replay alone.
+    label_archive: Option<LabelArchiveStore>,
     /// The own business profile fetch standing, with its
     /// in-flight flag beside it (Loading alone cannot say
     /// asked from unasked).
@@ -2015,6 +2114,8 @@ impl LiveBackend {
             pending_chat_labels: BTreeMap::new(),
             pending_message_labels: BTreeMap::new(),
             label_id_counter: 0,
+            deleted_label_ids: HashSet::new(),
+            label_archive: None,
             own_business_profile: BusinessProfileState::Loading,
             own_business_fetching: false,
             business_profiles: BTreeMap::new(),
@@ -2171,6 +2272,48 @@ impl LiveBackend {
         } else {
             self.scrub_plaintext_account_sets();
         }
+        self
+    }
+
+    /// Attaches encrypted-archive persistence for the
+    /// label set and loads the launch seed from it: the
+    /// definitions and associations the last session's
+    /// sync filed, so the filter row, tags and labels
+    /// page paint before the pairing replay lands, the
+    /// egui `load_business_archive` rule. Associations
+    /// whose label no longer exists leave with the load
+    /// (in memory and in the archive) when the
+    /// definitions read succeeded; on its failure they
+    /// stand unpruned, because an empty definition list
+    /// from a failed read says nothing about them.
+    /// A definition or association sync already filed
+    /// this session stands over the seed.
+    #[must_use]
+    pub fn with_label_archive(mut self, store: LabelArchiveStore) -> Self {
+        let loaded = (store.load)();
+        for label in &loaded.labels {
+            self.labels.entry(label.id.clone()).or_insert(LabelEntry {
+                name: label.name.clone(),
+                color: label.color,
+                predefined_id: label.predefined_id,
+                list_type: label.list_type,
+            });
+        }
+        for (label_id, chat_jid) in &loaded.chat_labels {
+            if loaded.definitions_loaded && !self.labels.contains_key(label_id) {
+                (store.set_chat_label)(label_id, chat_jid, false);
+            } else {
+                self.set_association(chat_jid, label_id, true);
+            }
+        }
+        for (label_id, chat_jid, message_id) in &loaded.message_labels {
+            if loaded.definitions_loaded && !self.labels.contains_key(label_id) {
+                (store.set_message_label)(label_id, chat_jid, message_id, false);
+            } else {
+                self.set_message_association(chat_jid, message_id, label_id, true);
+            }
+        }
+        self.label_archive = Some(store);
         self
     }
 
@@ -5463,7 +5606,8 @@ impl LiveBackend {
                 if deleted {
                     self.remove_label(&label_id);
                 } else if let Some(name) = name {
-                    let entry = self.labels.entry(label_id).or_insert(LabelEntry {
+                    self.deleted_label_ids.remove(&label_id);
+                    let entry = self.labels.entry(label_id.clone()).or_insert(LabelEntry {
                         name: name.clone(),
                         color: color.unwrap_or(0),
                         predefined_id,
@@ -5483,6 +5627,21 @@ impl LiveBackend {
                     if list_type.is_some() {
                         entry.list_type = list_type;
                     }
+                    // The standing entry writes through,
+                    // classification included, so a report
+                    // that omitted it never strips the
+                    // archived copy.
+                    if let Some(archive) = &self.label_archive {
+                        if let Some(entry) = self.labels.get(&label_id) {
+                            (archive.save_label)(&backend::LiveLabel {
+                                id: label_id.clone(),
+                                name: entry.name.clone(),
+                                color: entry.color,
+                                predefined_id: entry.predefined_id,
+                                list_type: entry.list_type,
+                            });
+                        }
+                    }
                 }
                 self.pending.push(PortEvent::LabelsChanged);
             }
@@ -5492,12 +5651,24 @@ impl LiveBackend {
                     chat_jid.clone(),
                     message_id.clone(),
                 ));
-                self.set_message_association(&chat_jid, &message_id, &label_id, labeled);
+                // A late report for a deleted label is
+                // refused whole, the egui tombstone rule.
+                if !(labeled && self.deleted_label_ids.contains(&label_id)) {
+                    self.set_message_association(&chat_jid, &message_id, &label_id, labeled);
+                    if let Some(archive) = &self.label_archive {
+                        (archive.set_message_label)(&label_id, &chat_jid, &message_id, labeled);
+                    }
+                }
                 self.pending.push(PortEvent::LabelsChanged);
             }
             WireEvent::ChatLabelChanged { label_id, chat_jid, labeled } => {
                 self.pending_chat_labels.remove(&(label_id.clone(), chat_jid.clone()));
-                self.set_association(&chat_jid, &label_id, labeled);
+                if !(labeled && self.deleted_label_ids.contains(&label_id)) {
+                    self.set_association(&chat_jid, &label_id, labeled);
+                    if let Some(archive) = &self.label_archive {
+                        (archive.set_chat_label)(&label_id, &chat_jid, labeled);
+                    }
+                }
                 self.pending.push(PortEvent::LabelsChanged);
             }
             WireEvent::LabelDeleted { label_id } => {
@@ -6184,7 +6355,22 @@ impl LiveBackend {
 
     /// Removes a label definition and every association
     /// it had, the prune the official clients apply.
+    /// The sync deletion path: the id tombstones against
+    /// late association reports and the archive copy
+    /// goes with it, the egui `remove_label_everywhere`.
     fn remove_label(&mut self, label_id: &str) {
+        self.deleted_label_ids.insert(label_id.to_owned());
+        if let Some(archive) = &self.label_archive {
+            (archive.delete_label)(label_id);
+        }
+        self.prune_label(label_id);
+    }
+
+    /// The in-memory half of a label removal, shared by
+    /// the sync deletion and a failed create's rollback
+    /// (which never reached the archive and tombstones
+    /// nothing, the egui rollback rule).
+    fn prune_label(&mut self, label_id: &str) {
         self.labels.remove(label_id);
         self.pending_label_saves.remove(label_id);
         self.pending_chat_labels.retain(|(id, _), _| id != label_id);
@@ -6216,7 +6402,7 @@ impl LiveBackend {
                                 entry.color = color;
                             }
                         }
-                        None => self.remove_label(&label_id),
+                        None => self.prune_label(&label_id),
                     }
                 }
             }
@@ -13045,6 +13231,18 @@ impl BackendPort for LiveBackend {
         Ok(id)
     }
 
+    fn create_list(&mut self, name: &str) -> BackendResult<String> {
+        let id = self.save_label(None, name, 5)?;
+        // The created entry is a custom list and says so
+        // locally at once, the egui stamp; the archive
+        // write-through on the sync report then carries
+        // the kind with it.
+        if let Some(entry) = self.labels.get_mut(&id) {
+            entry.list_type = Some(5);
+        }
+        Ok(id)
+    }
+
     fn delete_label(&mut self, id: &str) -> BackendResult<()> {
         self.poll();
         if !self.labels.contains_key(id) {
@@ -14405,6 +14603,131 @@ mod tests {
         live.apply_wire_event(WireEvent::LabelDeleted { label_id: "l1".to_owned() });
         assert!(live.labels().iter().all(|label| label.id != "l1"));
         assert_eq!(live.delete_label("l1"), Err(BackendError::UnknownLabel("l1".to_owned())));
+    }
+
+    #[test]
+    fn label_archive_seeds_prunes_writes_through_and_tombstones() {
+        let (live, _cmd_rx, chat_id) = seeded();
+        let writes = Arc::new(Mutex::new(Vec::<String>::new()));
+        let capture = |writes: &Arc<Mutex<Vec<String>>>| writes.clone();
+        let store = LabelArchiveStore {
+            load: Arc::new(|| LabelArchive {
+                definitions_loaded: true,
+                labels: vec![backend::LiveLabel {
+                    id: "l1".to_owned(),
+                    name: "Work".to_owned(),
+                    color: 2,
+                    predefined_id: None,
+                    list_type: Some(5),
+                }],
+                chat_labels: vec![
+                    ("l1".to_owned(), DM.to_owned()),
+                    ("gone".to_owned(), DM.to_owned()),
+                ],
+                message_labels: vec![
+                    ("l1".to_owned(), DM.to_owned(), "m1".to_owned()),
+                    ("gone".to_owned(), DM.to_owned(), "m1".to_owned()),
+                ],
+            }),
+            save_label: {
+                let writes = capture(&writes);
+                Arc::new(move |label| {
+                    writes
+                        .lock()
+                        .unwrap()
+                        .push(format!("save {} {} {:?}", label.id, label.name, label.list_type));
+                })
+            },
+            delete_label: {
+                let writes = capture(&writes);
+                Arc::new(move |label_id| {
+                    writes.lock().unwrap().push(format!("delete {label_id}"));
+                })
+            },
+            set_chat_label: {
+                let writes = capture(&writes);
+                Arc::new(move |label_id, chat_jid, labeled| {
+                    writes.lock().unwrap().push(format!("chat {label_id} {chat_jid} {labeled}"));
+                })
+            },
+            set_message_label: {
+                let writes = capture(&writes);
+                Arc::new(move |label_id, chat_jid, message_id, labeled| {
+                    writes
+                        .lock()
+                        .unwrap()
+                        .push(format!("message {label_id} {chat_jid} {message_id} {labeled}"));
+                })
+            },
+        };
+        let mut live = live.with_label_archive(store);
+        // The seed paints before any sync replay, and the
+        // orphan associations leave the archive with it.
+        assert_eq!(live.labels()[0].chat_ids, vec![chat_id]);
+        assert_eq!(live.labels()[0].message_ids.len(), 1);
+        assert!(live.labels()[0].is_custom_list());
+        assert_eq!(
+            *writes.lock().unwrap(),
+            vec![format!("chat gone {DM} false"), format!("message gone {DM} m1 false"),]
+        );
+        // An optimistic own save writes nothing through;
+        // the sync report that settles it does, with the
+        // classification the report omitted still standing.
+        live.save_label(Some("l1"), "Studio", 3).unwrap();
+        assert_eq!(writes.lock().unwrap().len(), 2);
+        live.apply_wire_event(WireEvent::LabelEdited {
+            label_id: "l1".to_owned(),
+            name: Some("Studio".to_owned()),
+            color: Some(3),
+            predefined_id: None,
+            list_type: None,
+            deleted: false,
+        });
+        assert_eq!(writes.lock().unwrap().last().unwrap(), "save l1 Studio Some(5)");
+        // Association reports write through; a deletion
+        // tombstones the id against late reports.
+        live.apply_wire_event(WireEvent::ChatLabelChanged {
+            label_id: "l1".to_owned(),
+            chat_jid: DM.to_owned(),
+            labeled: false,
+        });
+        assert_eq!(writes.lock().unwrap().last().unwrap(), &format!("chat l1 {DM} false"));
+        live.apply_wire_event(WireEvent::LabelDeleted { label_id: "l1".to_owned() });
+        assert_eq!(writes.lock().unwrap().last().unwrap(), "delete l1");
+        let settled = writes.lock().unwrap().len();
+        live.apply_wire_event(WireEvent::ChatLabelChanged {
+            label_id: "l1".to_owned(),
+            chat_jid: DM.to_owned(),
+            labeled: true,
+        });
+        live.apply_wire_event(WireEvent::MessageLabelChanged {
+            label_id: "l1".to_owned(),
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            labeled: true,
+        });
+        assert_eq!(writes.lock().unwrap().len(), settled, "late reports write nothing");
+        assert!(live.chat_labels.is_empty() && live.message_labels.is_empty());
+        // A failed definitions read files the associations
+        // unpruned: the empty list says nothing about them.
+        let (live, _cmd_rx, _chat_id) = seeded();
+        let pruned = Arc::new(Mutex::new(0usize));
+        let counter = pruned.clone();
+        let store = LabelArchiveStore {
+            load: Arc::new(|| LabelArchive {
+                definitions_loaded: false,
+                labels: Vec::new(),
+                chat_labels: vec![("l1".to_owned(), DM.to_owned())],
+                message_labels: Vec::new(),
+            }),
+            save_label: Arc::new(|_| {}),
+            delete_label: Arc::new(|_| {}),
+            set_chat_label: Arc::new(move |_, _, _| *counter.lock().unwrap() += 1),
+            set_message_label: Arc::new(|_, _, _, _| {}),
+        };
+        let live = live.with_label_archive(store);
+        assert_eq!(*pruned.lock().unwrap(), 0);
+        assert!(live.chat_labels.get(DM).is_some_and(|set| set.contains("l1")));
     }
 
     #[test]

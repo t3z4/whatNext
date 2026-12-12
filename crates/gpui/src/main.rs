@@ -209,8 +209,12 @@ const ACCOUNT_ID: &str = "gpui";
 /// database key, the archive reads, and the account
 /// sets store, each absent when no archive opened.
 #[cfg(feature = "archive")]
-type OpenedArchive =
-    ([u8; 32], Option<gpui_app::live::ArchiveAccess>, Option<gpui_app::live::AccountSetsStore>);
+type OpenedArchive = (
+    [u8; 32],
+    Option<gpui_app::live::ArchiveAccess>,
+    Option<gpui_app::live::AccountSetsStore>,
+    Option<gpui_app::live::LabelArchiveStore>,
+);
 
 #[cfg(feature = "archive")]
 fn open_archive(
@@ -228,7 +232,7 @@ fn open_archive(
             "whatNext-gpui: database key unavailable; the fake session runs without \
              archive search"
         );
-        return Ok((key, None, None));
+        return Ok((key, None, None, None));
     }
     // The egui slot rule: a non-default account keeps its
     // archive beside its session store.
@@ -248,7 +252,8 @@ fn open_archive(
             Ok((
                 key,
                 Some(gpui_app::live::store_archive(shared.clone())),
-                Some(gpui_app::live::store_account_sets(shared)),
+                Some(gpui_app::live::store_account_sets(shared.clone())),
+                Some(gpui_app::live::store_labels(shared)),
             ))
         }
         Err(error) => {
@@ -256,7 +261,7 @@ fn open_archive(
                 "whatNext-gpui: chat archive unavailable ({error}); archive search off, \
                  session-cache search only"
             );
-            Ok((key, None, None))
+            Ok((key, None, None, None))
         }
     }
 }
@@ -313,7 +318,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     // feature only the fake session runs, under the
     // placeholder key that encrypts nothing.
     #[cfg(feature = "archive")]
-    let (db_key, archive_search, account_sets) =
+    let (db_key, archive_search, account_sets, label_archive) =
         match open_archive(&data_dir, slot, !cfg!(feature = "whatsapp")) {
             Ok(opened) => opened,
             Err(message) => {
@@ -373,6 +378,13 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     #[cfg(feature = "archive")]
     let live = match account_sets {
         Some(sets) => live.with_account_sets(sets),
+        None => live,
+    };
+    // The label set seeds from the archive so lists and
+    // tags paint before the sync replay lands.
+    #[cfg(feature = "archive")]
+    let live = match label_archive {
+        Some(labels) => live.with_label_archive(labels),
         None => live,
     };
     live

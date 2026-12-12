@@ -3846,6 +3846,16 @@ impl DemoModel {
         }
     }
 
+    /// Stamps one label a custom list (`list_type` 5),
+    /// the egui lists-create local stamp: the wire save
+    /// carries no kind, so the created entry says so
+    /// itself until a sync echo classifies it.
+    pub fn stamp_custom_list(&mut self, id: &str) {
+        if let Some(label) = self.labels.iter_mut().find(|label| label.id == id) {
+            label.list_type = Some(5);
+        }
+    }
+
     /// Deletes one label and its associations; the chats
     /// keep existing. `false` for an unknown id.
     pub fn delete_label(&mut self, id: &str) -> bool {
