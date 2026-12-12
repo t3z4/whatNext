@@ -21290,13 +21290,6 @@ impl Shell {
         cx.notify();
     }
 
-    /// The fixed-vocabulary session summary an error
-    /// report carries, the egui `error_session_summary`:
-    /// demo stands alone; a live shell names whether it
-    /// stands linked (online, the egui Linked status)
-    /// and where catch-up sync stands in the tracker
-    /// the sync events feed, so linking alone never
-    /// reads synced and a drop keeps the earned latch.
     /// Arms the one-shot launch diagnostics `main` parsed.
     /// Consumed on the first render pass; a later call
     /// replaces whatever still stands.
@@ -21393,6 +21386,13 @@ impl Shell {
         let _ = (pending, cx);
     }
 
+    /// The fixed-vocabulary session summary an error
+    /// report carries, the egui `error_session_summary`:
+    /// demo stands alone; a live shell names whether it
+    /// stands linked (online, the egui Linked status)
+    /// and where catch-up sync stands in the tracker
+    /// the sync events feed, so linking alone never
+    /// reads synced and a drop keeps the earned latch.
     fn bug_session_summary(&self) -> core::error_report::SessionSummary {
         self.bug_sync.summary(
             self.mode == ShellMode::Demo,
