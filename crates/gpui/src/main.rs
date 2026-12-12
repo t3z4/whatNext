@@ -464,8 +464,7 @@ fn tighten_debug_dir(dir: &std::path::Path) {
             continue;
         };
         if file_type.is_file() {
-            let _ =
-                std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o600));
+            let _ = std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o600));
         }
     }
 }
