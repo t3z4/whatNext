@@ -3340,6 +3340,7 @@ mod driver {
                         order_update: &order_update,
                         now: None,
                         width: business::WIDTH,
+                        locale: self.locale,
                     };
                     business::render(&props, cx, ignore_business).into_any_element()
                 }

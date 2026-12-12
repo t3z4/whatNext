@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1712 keys) and the module tables in
+//! this central catalog (1715 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (237
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 467 keys only
+//! keys resolves in both locales, plus 470 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -561,6 +561,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.description", "Description"),
     ("business.email", "Email"),
     ("business.hours", "Opening hours"),
+    ("business.labels_subtitle", "Organize chats and customers"),
     ("business.links_title", "Links"),
     ("business.load_more", "Load more"),
     ("business.open_24h", "Open 24 hours"),
@@ -771,6 +772,7 @@ pub const EN: &[(&str, &str)] = &[
     ("common.remove", "Remove"),
     ("common.remove_named", "Remove {name}"),
     ("common.save", "Save"),
+    ("common.saving", "Saving…"),
     ("common.send", "Send"),
     ("common.unblock", "Unblock"),
     ("common.unmute", "Unmute"),
@@ -1149,6 +1151,7 @@ pub const EN: &[(&str, &str)] = &[
     ("labels.chat_count_one", "1 chat"),
     ("labels.color", "Color"),
     ("labels.color_number", "Color {number}"),
+    ("labels.delete", "Delete label"),
     ("labels.delete_title", "Delete label?"),
     ("labels.edit", "Edit label"),
     ("labels.empty", "No labels yet"),
@@ -2291,6 +2294,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.description", "Deskripsi"),
     ("business.email", "Email"),
     ("business.hours", "Jam buka"),
+    ("business.labels_subtitle", "Atur chat dan pelanggan"),
     ("business.links_title", "Tautan"),
     ("business.load_more", "Muat lebih banyak"),
     ("business.open_24h", "Buka 24 jam"),
@@ -2501,6 +2505,7 @@ pub const ID: &[(&str, &str)] = &[
     ("common.remove", "Hapus"),
     ("common.remove_named", "Hapus {name}"),
     ("common.save", "Simpan"),
+    ("common.saving", "Menyimpan…"),
     ("common.send", "Kirim"),
     ("common.unblock", "Buka blokir"),
     ("common.unmute", "Bunyikan"),
@@ -2879,6 +2884,7 @@ pub const ID: &[(&str, &str)] = &[
     ("labels.chat_count_one", "1 chat"),
     ("labels.color", "Warna"),
     ("labels.color_number", "Warna {number}"),
+    ("labels.delete", "Hapus label"),
     ("labels.delete_title", "Hapus label?"),
     ("labels.edit", "Edit label"),
     ("labels.empty", "Belum ada label"),
@@ -3726,7 +3732,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1712, "central catalog key count");
+            assert_eq!(table.len(), 1715, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3740,7 +3746,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (467), with no key in two tables: a duplicate would
+        // (470), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -3760,7 +3766,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1949, "1482 egui keys plus 467 GPUI-only");
+        assert_eq!(seen.len(), 1952, "1482 egui keys plus 470 GPUI-only");
     }
 
     #[test]
@@ -4651,7 +4657,10 @@ mod tests {
         // message.document at two sites.
         // The shell lane header back chevron and its
         // focus stop name common.back.
-        assert_eq!(checked, 2847, "statically named lookup keys scanned");
+        // 2870 at batch 34: the labels lane names its
+        // dropdown, bubble strip and business labels
+        // strings through the catalog.
+        assert_eq!(checked, 2870, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16912,7 +16921,10 @@ mod tests {
         // lookups add two.
         // The media lane document fallback sites add two.
         // The shell lane common.back sites add two.
-        assert_eq!(checked, 6862, "key-shaped literal sites scanned");
+        // 6891 at batch 34: the labels lane dropdown,
+        // bubble strip and business labels lookups and
+        // their three new catalog rows.
+        assert_eq!(checked, 6891, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17526,7 +17538,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 467 GPUI-only keys have no file to lock
+        // keys; the 470 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -17550,6 +17562,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x8635_5554_e3ec_d601, "a table value changed; see the test note");
+        assert_eq!(hash, 0x1f9d_7bc1_3423_d643, "a table value changed; see the test note");
     }
 }

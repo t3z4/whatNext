@@ -53,7 +53,7 @@ use gpui::{
 };
 
 use crate::a11y;
-use crate::business::{label_color, label_tag_ink};
+use crate::business::label_tag_pill;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
@@ -214,6 +214,9 @@ pub enum ChatListAction {
     /// Press the standing label chip: the label filter
     /// clears back to All, the egui chip rule.
     ClearLabelFilter,
+    /// The filter row's chevron: the custom-lists
+    /// dropdown, the egui Lists door.
+    OpenLabelFilter,
     /// Enter the Archived destination from the entry row.
     OpenArchived,
     /// The green new-chat disc.
@@ -595,13 +598,48 @@ fn filter_chips<T: 'static>(
                 })),
         );
     }
+    // The chevron stands at the row's fixed right end,
+    // outside the chip strip, so it is always on screen
+    // and pressable: the egui dropdown button whole
+    // (28 pt disc on the alt panel, chevron down).
+    let chevron = a11y::button(i18n::t("lists.filter_by_list", locale).to_owned())
+        .apply(
+            div()
+                .id("chat-list-filter-chevron")
+                .size(px(28.0))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(colors.bg_panel_alt.gpui())
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_panel_alt.mix(colors.text_primary, 0.06).gpui()))
+                .child(icons::element_resting(
+                    Icon::ChevronDown,
+                    icons::SIZE_ROW,
+                    colors.text_secondary,
+                )),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, ChatListAction::OpenLabelFilter, cx);
+        }));
     div()
         .pt(px(theme.spacing.s1_5))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s2))
-        .overflow_hidden()
-        .children(chips)
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .overflow_hidden()
+                .children(chips),
+        )
+        .child(chevron)
 }
 
 /// The Archived entry stands only on the plain, unnarrowed list
@@ -1144,7 +1182,7 @@ fn snippet_line<T: 'static>(
         // no tags, the egui row rule.
         if !row.selecting {
             for (name, color_index) in &row.tags {
-                line = line.child(label_tag(theme, name, *color_index));
+                line = line.child(label_tag_pill(theme, name, *color_index));
             }
         }
         line = line.child(preview_text(theme, row.preview.clone()));
@@ -1231,39 +1269,6 @@ fn snippet_line<T: 'static>(
         line = line.child(unread_badge(theme, row));
     }
     line
-}
-
-/// One label tag chip on the snippet line: a 20 pt pill
-/// in the label's tinted fill with its identity dot and
-/// name in the contrast-stepped ink, the egui
-/// `paint_label_tag` geometry. The name truncates inside
-/// a capped width so a long label never pushes the
-/// preview and badge off the row.
-fn label_tag(theme: Theme, name: &str, color_index: i32) -> Div {
-    let colors = theme.colors;
-    let color = label_color(color_index);
-    let fill = colors.bg_panel.mix(color, 0.22);
-    let ink = label_tag_ink(color, colors.bg_panel, colors.text_primary);
-    div()
-        .h(px(20.0))
-        .flex_none()
-        .max_w(px(120.0))
-        .px(px(8.0))
-        .rounded_full()
-        .bg(fill.gpui())
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .child(div().size(px(8.0)).flex_none().rounded_full().bg(ink.gpui()))
-        .child(
-            div()
-                .min_w(px(0.0))
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(12.0))
-                .text_color(ink.gpui())
-                .child(name.to_owned()),
-        )
 }
 
 fn preview_text(theme: Theme, text: String) -> Div {

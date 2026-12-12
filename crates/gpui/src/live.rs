@@ -48,8 +48,9 @@
 //!   media is the hard exception: its thumbnail, its
 //!   re-download reference, and any fetched bytes are
 //!   never stored, and no fetch is ever sent for it.
-//! * Labels ride app-state sync: `LabelEdited` and
-//!   `ChatLabelChanged` reports (another device, the
+//! * Labels ride app-state sync: `LabelEdited`,
+//!   `ChatLabelChanged` and `MessageLabelChanged`
+//!   reports (another device, the
 //!   pairing replay, or this client's echo) file the set,
 //!   saves and association toggles apply optimistically
 //!   with snapshot rollback on `LabelActionFailed`, and a
@@ -1261,11 +1262,15 @@ impl Ids {
 // ---------------------------------------------------------------------------
 
 /// One label definition in the cache; associations live
-/// in the adapter's `chat_labels` map, so a definition
-/// report never has to restate them.
+/// in the adapter's `chat_labels` and `message_labels`
+/// maps, so a definition report never has to restate
+/// them. The wire classification rides along whole: it
+/// is the only honest signal for the custom-list split.
 struct LabelEntry {
     name: String,
     color: i32,
+    predefined_id: Option<i32>,
+    list_type: Option<i32>,
 }
 
 /// One catalog in the cache: the port state plus the
@@ -1666,6 +1671,9 @@ pub struct LiveBackend {
     /// Chat associations by chat JID, the egui
     /// `chat_labels` map.
     chat_labels: BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// Message associations by (chat JID, protocol id),
+    /// the egui `message_labels` map.
+    message_labels: BTreeMap<(String, String), std::collections::BTreeSet<String>>,
     /// Pre-save label snapshots awaiting settlement:
     /// `None` is a create, so a failure removes the row.
     /// The first in-flight snapshot stands.
@@ -1673,6 +1681,9 @@ pub struct LiveBackend {
     /// Pre-toggle association standings, keyed by
     /// (label id, chat JID).
     pending_chat_labels: BTreeMap<(String, String), bool>,
+    /// Pre-toggle message standings, keyed by
+    /// (label id, chat JID, protocol id).
+    pending_message_labels: BTreeMap<(String, String, String), bool>,
     /// Minted label id counter, the egui
     /// `next_business_id` sequence.
     label_id_counter: u64,
@@ -1993,8 +2004,10 @@ impl LiveBackend {
             drafts: BTreeMap::new(),
             labels: BTreeMap::new(),
             chat_labels: BTreeMap::new(),
+            message_labels: BTreeMap::new(),
             pending_label_saves: BTreeMap::new(),
             pending_chat_labels: BTreeMap::new(),
+            pending_message_labels: BTreeMap::new(),
             label_id_counter: 0,
             own_business_profile: BusinessProfileState::Loading,
             own_business_fetching: false,
@@ -5428,20 +5441,41 @@ impl LiveBackend {
                     }
                 }
             }
-            WireEvent::LabelEdited { label_id, name, color, deleted, .. } => {
+            WireEvent::LabelEdited { label_id, name, color, predefined_id, list_type, deleted } => {
                 self.pending_label_saves.remove(&label_id);
                 if deleted {
                     self.remove_label(&label_id);
                 } else if let Some(name) = name {
-                    let entry = self
-                        .labels
-                        .entry(label_id)
-                        .or_insert(LabelEntry { name: name.clone(), color: color.unwrap_or(0) });
+                    let entry = self.labels.entry(label_id).or_insert(LabelEntry {
+                        name: name.clone(),
+                        color: color.unwrap_or(0),
+                        predefined_id,
+                        list_type,
+                    });
                     entry.name = name;
                     if let Some(color) = color {
                         entry.color = color;
                     }
+                    // The classification only ever lands
+                    // from sync; a report that carries it
+                    // replaces the standing one, a report
+                    // without it leaves it standing.
+                    if predefined_id.is_some() {
+                        entry.predefined_id = predefined_id;
+                    }
+                    if list_type.is_some() {
+                        entry.list_type = list_type;
+                    }
                 }
+                self.pending.push(PortEvent::LabelsChanged);
+            }
+            WireEvent::MessageLabelChanged { label_id, chat_jid, message_id, labeled } => {
+                self.pending_message_labels.remove(&(
+                    label_id.clone(),
+                    chat_jid.clone(),
+                    message_id.clone(),
+                ));
+                self.set_message_association(&chat_jid, &message_id, &label_id, labeled);
                 self.pending.push(PortEvent::LabelsChanged);
             }
             WireEvent::ChatLabelChanged { label_id, chat_jid, labeled } => {
@@ -6112,16 +6146,39 @@ impl LiveBackend {
         }
     }
 
+    fn set_message_association(
+        &mut self,
+        chat_jid: &str,
+        message_id: &str,
+        label_id: &str,
+        labeled: bool,
+    ) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        if labeled {
+            self.message_labels.entry(key).or_default().insert(label_id.to_owned());
+        } else if let Some(set) = self.message_labels.get_mut(&key) {
+            set.remove(label_id);
+            if set.is_empty() {
+                self.message_labels.remove(&key);
+            }
+        }
+    }
+
     /// Removes a label definition and every association
     /// it had, the prune the official clients apply.
     fn remove_label(&mut self, label_id: &str) {
         self.labels.remove(label_id);
         self.pending_label_saves.remove(label_id);
         self.pending_chat_labels.retain(|(id, _), _| id != label_id);
+        self.pending_message_labels.retain(|(id, _, _), _| id != label_id);
         for set in self.chat_labels.values_mut() {
             set.remove(label_id);
         }
         self.chat_labels.retain(|_, set| !set.is_empty());
+        for set in self.message_labels.values_mut() {
+            set.remove(label_id);
+        }
+        self.message_labels.retain(|_, set| !set.is_empty());
     }
 
     /// Rolls one failed optimistic label write back to
@@ -6133,7 +6190,13 @@ impl LiveBackend {
                 if let Some(previous) = self.pending_label_saves.remove(&label_id) {
                     match previous {
                         Some((name, color)) => {
-                            self.labels.insert(label_id, LabelEntry { name, color });
+                            // Restore name and color only:
+                            // the classification sync filed
+                            // meanwhile stands.
+                            if let Some(entry) = self.labels.get_mut(&label_id) {
+                                entry.name = name;
+                                entry.color = color;
+                            }
                         }
                         None => self.remove_label(&label_id),
                     }
@@ -6146,9 +6209,15 @@ impl LiveBackend {
                     self.set_association(&chat_jid, &label_id, was);
                 }
             }
-            // Message associations are not port state yet;
-            // the failure notice still surfaces.
-            LabelAction::SetMessage { .. } => {}
+            LabelAction::SetMessage { label_id, chat_jid, message_id, .. } => {
+                if let Some(was) = self.pending_message_labels.remove(&(
+                    label_id.clone(),
+                    chat_jid.clone(),
+                    message_id.clone(),
+                )) {
+                    self.set_message_association(&chat_jid, &message_id, &label_id, was);
+                }
+            }
         }
     }
 
@@ -12804,6 +12873,18 @@ impl BackendPort for LiveBackend {
                         ids.chat_wire.get(chat_id).is_some_and(|jid| self.chats.contains_key(jid))
                     })
                     .collect(),
+                // Message associations naming messages the
+                // window has not filed stay in the cache
+                // and join when the message lands, the
+                // chat rule.
+                message_ids: self
+                    .message_labels
+                    .iter()
+                    .filter(|(_, set)| set.contains(id))
+                    .filter_map(|(key, _)| ids.messages.get(key).copied())
+                    .collect(),
+                predefined_id: entry.predefined_id,
+                list_type: entry.list_type,
             })
             .collect();
         drop(ids);
@@ -12840,7 +12921,22 @@ impl BackendPort for LiveBackend {
         // and that event can only answer a command that
         // left.
         self.send(WireCommand::SaveLabel { label_id: id.clone(), name: name.clone(), color })?;
-        self.labels.insert(id.clone(), LabelEntry { name, color });
+        // Edit in place so the synced classification
+        // stands; a create files unclassified, which the
+        // custom-list rule reads as a legacy custom list
+        // until sync restates it.
+        match self.labels.get_mut(&id) {
+            Some(entry) => {
+                entry.name = name;
+                entry.color = color;
+            }
+            None => {
+                self.labels.insert(
+                    id.clone(),
+                    LabelEntry { name, color, predefined_id: None, list_type: None },
+                );
+            }
+        }
         // The first in-flight save's snapshot stands.
         self.pending_label_saves.entry(id.clone()).or_insert(previous);
         self.pending.push(PortEvent::LabelsChanged);
@@ -12878,6 +12974,41 @@ impl BackendPort for LiveBackend {
         })?;
         self.pending_chat_labels.entry((label_id.to_owned(), jid.clone())).or_insert(was);
         self.set_association(&jid, label_id, labeled);
+        self.pending.push(PortEvent::LabelsChanged);
+        Ok(())
+    }
+
+    fn set_message_label(
+        &mut self,
+        label_id: &str,
+        message_id: MessageId,
+        labeled: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        if !self.labels.contains_key(label_id) {
+            return Err(BackendError::UnknownLabel(label_id.to_owned()));
+        }
+        let (chat_jid, proto) = self
+            .ids()
+            .message_wire
+            .get(&message_id)
+            .cloned()
+            .ok_or(BackendError::UnknownMessage(message_id))?;
+        let key = (chat_jid.clone(), proto.clone());
+        let was = self.message_labels.get(&key).is_some_and(|set| set.contains(label_id));
+        if was == labeled {
+            return Ok(());
+        }
+        self.send(WireCommand::SetMessageLabel {
+            label_id: label_id.to_owned(),
+            chat_jid: chat_jid.clone(),
+            message_id: proto.clone(),
+            labeled,
+        })?;
+        self.pending_message_labels
+            .entry((label_id.to_owned(), chat_jid.clone(), proto.clone()))
+            .or_insert(was);
+        self.set_message_association(&chat_jid, &proto, label_id, labeled);
         self.pending.push(PortEvent::LabelsChanged);
         Ok(())
     }
@@ -14067,6 +14198,29 @@ mod tests {
             labeled: true,
         });
         assert_eq!(live.labels()[0].chat_ids, vec![chat_id]);
+        assert!(live.labels()[0].is_custom_list(), "legacy unclassified reads custom");
+        // Message associations file from sync and resolve
+        // to the filed message id.
+        let message_id = live.snapshot().messages_for(chat_id)[0].id;
+        live.apply_wire_event(WireEvent::MessageLabelChanged {
+            label_id: "l1".to_owned(),
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            labeled: true,
+        });
+        assert_eq!(live.labels()[0].message_ids, vec![message_id]);
+        // A predefined report restates the classification:
+        // the label leaves the custom lists, and an edit
+        // save never drops it.
+        live.apply_wire_event(WireEvent::LabelEdited {
+            label_id: "l1".to_owned(),
+            name: Some("Work".to_owned()),
+            color: Some(2),
+            predefined_id: Some(1),
+            list_type: Some(4),
+            deleted: false,
+        });
+        assert!(!live.labels()[0].is_custom_list());
         live.drain_events();
         // Save dispatches exactly and applies at once; a
         // failure rolls the snapshot back.
@@ -14110,6 +14264,33 @@ mod tests {
             message: "toggle failed".to_owned(),
         });
         assert_eq!(live.labels().iter().find(|l| l.id == "l1").unwrap().chat_ids, vec![chat_id]);
+        assert_eq!(
+            live.labels().iter().find(|l| l.id == "l1").unwrap().list_type,
+            Some(4),
+            "the edit and its rollback keep the synced classification"
+        );
+        // Message toggle off dispatches SetMessageLabel
+        // and applies; its failure restores the tag.
+        live.set_message_label("l1", message_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetMessageLabel { ref label_id, ref chat_jid, ref message_id, labeled: false })
+                if label_id == "l1" && chat_jid == DM && message_id == "m1"
+        ));
+        assert!(live.labels().iter().find(|l| l.id == "l1").unwrap().message_ids.is_empty());
+        live.apply_wire_event(WireEvent::LabelActionFailed {
+            action: LabelAction::SetMessage {
+                label_id: "l1".to_owned(),
+                chat_jid: DM.to_owned(),
+                message_id: "m1".to_owned(),
+                labeled: false,
+            },
+            message: "message toggle failed".to_owned(),
+        });
+        assert_eq!(
+            live.labels().iter().find(|l| l.id == "l1").unwrap().message_ids,
+            vec![message_id]
+        );
         // Delete dispatches only; the confirming event
         // removes the label and prunes associations.
         live.delete_label("l1").unwrap();

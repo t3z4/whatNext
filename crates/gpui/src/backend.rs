@@ -56,7 +56,7 @@
 //! | message menu | reply rides `SendText` with a `QuotedRef` resolved at send time; pin `PinMessage` and revoke `RevokeMessage` (channel posts `RevokeChannelUpdate`) optimistic with `PinFailed` / `RevokeMessageFailed` rollback; delete-for-me `DeleteMessageForMe` with `DeleteForMeFailed` restore; report `ReportSpam` naming the message; reactions tally per actor over `ReactionUpdate` |
 //! | contact cards | direct chats whose address is a phone number, the egui contact picker's roster rule |
 //! | self chat | the own JID from `OwnProfile`, row filed on first open |
-//! | [`Label`] | `LiveLabel` plus chat associations (`LabelEdited`, `ChatLabelChanged`) |
+//! | [`Label`] | `LiveLabel` plus chat and message associations and the wire classification (`LabelEdited`, `ChatLabelChanged`, `MessageLabelChanged`) |
 //! | contact lookup | wire `LookupContact` / `LookupUsername`, answered by port events |
 //! | business profile / catalog / orders | wire `FetchOwnBusinessProfile`, `UpdateOwnBusinessProfile`, `FetchBusinessProfile`, `FetchBusinessCategories`, `FetchCatalog`, `FetchCollections`, `FetchProductImage`, `FetchOrderDetails`, settled by their Fetched/Failed answers |
 //! | [`QuickReply`] | `LiveQuickReply` app-state sync (`QuickReplyEdited`), optimistic save with rollback, delete on ack |
@@ -3457,7 +3457,7 @@ pub trait BackendPort {
 
     // -- labels and contact lookup -------------------------------------------
 
-    /// Labels by name with their chat associations. The
+    /// Labels by name with their chat and message associations. The
     /// default is empty; both shipped backends carry the
     /// real set.
     fn labels(&self) -> Vec<Label> {
@@ -3499,6 +3499,24 @@ pub trait BackendPort {
         _labeled: bool,
     ) -> BackendResult<()> {
         Err(BackendError::Unsupported("chat label"))
+    }
+
+    /// Adds or removes one message association, the same
+    /// optimistic discipline as the chat toggle (wire
+    /// `SetMessageLabel`, settled by
+    /// `MessageLabelChanged`, rolled back on
+    /// `LabelActionFailed`). No surface opens a picker for
+    /// it: per-message labeling has no UI door in the
+    /// native menu set, the egui settlement, so this port
+    /// carries the sync associations the bubble tag strip
+    /// paints. The default refuses.
+    fn set_message_label(
+        &mut self,
+        _label_id: &str,
+        _message_id: MessageId,
+        _labeled: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("message label"))
     }
 
     /// Starts a number or username lookup; exactly one
@@ -6454,6 +6472,31 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn set_message_label(
+        &mut self,
+        label_id: &str,
+        message_id: MessageId,
+        labeled: bool,
+    ) -> BackendResult<()> {
+        if !self.model.labels().iter().any(|label| label.id == label_id) {
+            return Err(BackendError::UnknownLabel(label_id.to_owned()));
+        }
+        let standing = self
+            .model
+            .labels()
+            .iter()
+            .find(|label| label.id == label_id)
+            .is_some_and(|label| label.message_ids.contains(&message_id));
+        if standing == labeled {
+            return Ok(());
+        }
+        if !self.model.set_message_label(label_id, message_id, labeled) {
+            return Err(BackendError::UnknownMessage(message_id));
+        }
+        self.events.push(BackendEvent::LabelsChanged);
+        Ok(())
+    }
+
     fn resolve_contact(&mut self, identity: &str) -> BackendResult<()> {
         // The demo roster is the whole directory: an
         // identity naming a roster chat resolves to it,
@@ -6814,6 +6857,21 @@ mod tests {
         backend.set_chat_label(&id, ChatId(3), true).unwrap();
         assert!(backend.drain_events().is_empty());
         backend.set_chat_label(&id, ChatId(3), false).unwrap();
+        // Message associations toggle the same way; the
+        // demo Work tag stands on message 3.
+        assert!(backend
+            .labels()
+            .iter()
+            .find(|label| label.id == "demo-label-work")
+            .is_some_and(|label| label.message_ids == vec![MessageId(3)]));
+        backend.set_message_label(&id, MessageId(3), true).unwrap();
+        backend.drain_events();
+        backend.set_message_label(&id, MessageId(3), true).unwrap();
+        assert!(backend.drain_events().is_empty(), "standing value is a no-op");
+        assert_eq!(
+            backend.set_message_label(&id, MessageId(99), true),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
         assert_eq!(
             backend.delete_label("missing"),
             Err(BackendError::UnknownLabel("missing".to_owned()))

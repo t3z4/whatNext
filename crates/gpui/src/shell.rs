@@ -2211,6 +2211,11 @@ enum MenuKind {
     /// row menu's list row; toggles apply at once and
     /// the menu stays open until dismissed.
     RowLabels(ChatId),
+    /// The filter row's custom-lists dropdown, opened
+    /// from its chevron: one row per custom list, a
+    /// hairline, and the new-list door, the egui Lists
+    /// menu whole.
+    FilterLabels,
 }
 
 /// The open menu's snapshot: kind, painted items, and
@@ -5131,7 +5136,11 @@ impl Shell {
                     // A label rollback landing under the
                     // open checklist repaints through
                     // `menu_items`, which reads the checks
-                    // live; nothing to restamp here.
+                    // live. The bubble tag strips restamp
+                    // with the rows, so a synced message
+                    // association paints without waiting
+                    // for the next message.
+                    refresh_rows = true;
                     if matches!(
                         self.pending_business_save,
                         Some(BusinessSaveKind::Label | BusinessSaveKind::DeleteLabel)
@@ -5518,6 +5527,36 @@ impl Shell {
         // Stamp the voice playback standing onto the
         // rows: per-message speed, the session's
         // playhead and the fetch dim.
+        // Stamp the label tags onto the rows from the
+        // snapshot's associations, in label-name order.
+        let mut tags_by_message: HashMap<MessageId, Vec<(String, i32)>> = HashMap::new();
+        for label in self.model().labels() {
+            for message_id in &label.message_ids {
+                tags_by_message
+                    .entry(*message_id)
+                    .or_default()
+                    .push((label.name.clone(), label.color));
+            }
+        }
+        if !tags_by_message.is_empty() {
+            for row in &mut rows {
+                match row {
+                    ConversationRow::Message(row) => {
+                        if let Some(tags) = tags_by_message.get(&row.message.id) {
+                            row.label_tags = tags.clone();
+                        }
+                    }
+                    ConversationRow::Album(items) => {
+                        for item in items {
+                            if let Some(tags) = tags_by_message.get(&item.message.id) {
+                                item.label_tags = tags.clone();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         for row in &mut rows {
             if let ConversationRow::Message(row) = row {
                 let id = row.message.id;
@@ -7372,6 +7411,32 @@ impl Shell {
                     })
                     .collect()
             }
+            MenuKind::FilterLabels => {
+                // Custom lists only: built-in kinds have
+                // their chips in the row, and predefined
+                // business labels belong to the Labels
+                // panel, the egui dropdown rule. The count
+                // hint is the tagged-chat count.
+                let mut items: Vec<MenuItem> = self
+                    .backend
+                    .labels()
+                    .iter()
+                    .filter(|label| label.is_custom_list())
+                    .map(|label| {
+                        MenuItem::new(label.name.clone())
+                            .with_icon(crate::icons::Icon::Label)
+                            .hint(crate::channels::format_count(label.chat_ids.len() as u64))
+                    })
+                    .collect();
+                if !items.is_empty() {
+                    items.push(MenuItem::separator());
+                }
+                items.push(
+                    MenuItem::new(i18n::t("lists.new_entry", self.locale))
+                        .with_icon(crate::icons::Icon::Plus),
+                );
+                items
+            }
             MenuKind::Message(id) => self
                 .message_menu_rows(id)
                 .iter()
@@ -7828,6 +7893,13 @@ impl Shell {
             MenuKind::RowLabels(_) => {
                 self.backend.labels().into_iter().map(|label| label.id).collect()
             }
+            MenuKind::FilterLabels => self
+                .backend
+                .labels()
+                .into_iter()
+                .filter(|label| label.is_custom_list())
+                .map(|label| label.id)
+                .collect(),
             _ => Vec::new(),
         };
         if kind == MenuKind::ListKebab {
@@ -7871,6 +7943,8 @@ impl Shell {
                 items.iter().map(|item| item.label.chars().count()).max().unwrap_or(0),
             ),
             MenuKind::RowLabels(_) => 240.0_f32.min((viewport.0 - 40.0).max(0.0)),
+            // The egui dropdown width.
+            MenuKind::FilterLabels => 220.0,
             _ => 240.0,
         };
         let (x, y) = match kind {
@@ -7914,6 +7988,16 @@ impl Shell {
                 // row_menu_point before opening.
                 let point = self.row_menu_point.map_or((120.0, 240.0), |(_, x, y)| (x, y));
                 rowmenu::checklist_origin(point, (self.menu_width, height), viewport)
+            }
+            MenuKind::FilterLabels => {
+                // Under the chevron at the panel's right
+                // edge: panel inset, header, search pill
+                // and the chip row stand above it.
+                let rail = if self.platform.mode.shows_rail() { platform::RAIL_WIDTH } else { 0.0 };
+                (
+                    rail + platform::LIST_PANEL_WIDTH - 16.0 - self.menu_width,
+                    8.0 + 40.0 + 8.0 + 40.0 + 6.0 + 28.0 + 4.0,
+                )
             }
         };
         self.menu_origin = if matches!(kind, MenuKind::RowLabels(_)) {
@@ -8123,6 +8207,8 @@ impl Shell {
             self.menu_snapshot.as_ref().map_or_else(Vec::new, |(_, _, rows, _, _)| rows.clone());
         let snapshot_row_rows =
             self.menu_snapshot.as_ref().map_or_else(Vec::new, |(_, _, _, rows, _)| rows.clone());
+        let snapshot_label_ids =
+            self.menu_snapshot.as_ref().map_or_else(Vec::new, |(_, _, _, _, ids)| ids.clone());
         if self.menu_state.pick(&items, index).is_none() {
             return;
         }
@@ -8223,6 +8309,34 @@ impl Shell {
             (MenuKind::RowChat(id), index) => {
                 if let Some(row) = snapshot_row_rows.get(index).copied() {
                     self.on_row_menu_row(id, row, menu_origin, menu_width, index, cx);
+                }
+            }
+            (MenuKind::FilterLabels, index) => {
+                match snapshot_label_ids.get(index) {
+                    // A list pick narrows over the All
+                    // base, the labels panel contract.
+                    Some(id) => {
+                        self.label_filter = Some(id.clone());
+                        self.filter = ChatFilter::All;
+                        self.view.set_label_filter(Some(id.clone()));
+                        self.view.set_filter(ChatFilter::All);
+                        self.prune_selection();
+                        cx.notify();
+                    }
+                    // The new-list door opens the label
+                    // editor: the created label files
+                    // unclassified, which the custom-list
+                    // rule reads as a list, so it lands
+                    // in this dropdown. The egui lists
+                    // intro and people picker page is not
+                    // ported yet.
+                    None => {
+                        self.business_browse_chat = None;
+                        self.business_state.label_draft = business::LabelDraft::default();
+                        self.business_state.save_failed = None;
+                        self.business_state.page = business::BusinessPage::LabelEditor;
+                        self.go(Destination::Business, cx);
+                    }
                 }
             }
             _ => {}
@@ -9064,6 +9178,7 @@ impl Shell {
                 self.prune_selection();
                 cx.notify();
             }
+            ChatListAction::OpenLabelFilter => self.open_menu(MenuKind::FilterLabels, cx),
             ChatListAction::OpenArchived => self.open_search_page(search::SearchPage::Archived, cx),
             ChatListAction::NewChat => self.open_new_chat(new_chat::NewChatPage::Picker, cx),
             ChatListAction::OpenMenu => {
@@ -23898,6 +24013,7 @@ impl Shell {
                     order_update: &order_update,
                     now: Some(self.business_now()),
                     width: business::WIDTH,
+                    locale: self.locale,
                 };
                 business::render(&props, cx, Self::on_business_action).into_any_element()
             }
@@ -24898,18 +25014,20 @@ impl Shell {
                 )
                 .into_any_element()
             }
-            MenuKind::ListKebab | MenuKind::ConversationMore => primitives::menu_with_hover(
-                theme,
-                &self.menu_state,
-                &items,
-                self.menu_width,
-                "shell-menu",
-                "Menu",
-                cx,
-                Self::on_menu_pick,
-                Self::on_menu_row_hover,
-            )
-            .into_any_element(),
+            MenuKind::ListKebab | MenuKind::ConversationMore | MenuKind::FilterLabels => {
+                primitives::menu_with_hover(
+                    theme,
+                    &self.menu_state,
+                    &items,
+                    self.menu_width,
+                    "shell-menu",
+                    "Menu",
+                    cx,
+                    Self::on_menu_pick,
+                    Self::on_menu_row_hover,
+                )
+                .into_any_element()
+            }
         };
         // The mute flyout stands beside the row menu, the
         // native submenu anatomy: both surfaces paint,

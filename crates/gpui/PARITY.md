@@ -10528,3 +10528,54 @@ report at `missing_tiles=0` in both. A fourth fix
   the seams only; native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing, Windows
   and macOS.
+- Batch 34 labels lane (branch `feat/gpui-labels34` over
+  batch 33 `6604cbb`). The three recorded label bounds
+  close where the data already stands. Message label
+  associations ride the port whole: the wire
+  `MessageLabelChanged` files them in the live adapter,
+  `SetMessageLabel` toggles optimistically with
+  `LabelActionFailed` rollback, the demo applies at
+  once, and the bubble paints the tag strip under its
+  content (album cards union their items' tags), named
+  in the bubble's accessible description. Per-message
+  labeling still has no UI door, the egui settlement:
+  the picker target stays unwired rather than inventing
+  a menu row the native set does not carry. The port
+  label now carries the wire classification
+  (`predefined_id`, `list_type`) sync filed and edits
+  never drop, so the filter row gains its chevron and
+  the custom-lists dropdown: custom lists only by the
+  egui `is_custom_list` rule, tagged-chat count hints,
+  a hairline, and the new-list door opening the label
+  editor (the created label files unclassified and
+  lands in the dropdown; the egui lists intro and
+  people-picker page is not ported). Business labels
+  resolve in the shell locale: `BusinessProps` carries
+  it, and the tools row, labels list, label rows and
+  the editor (titles, counts, color names, save and
+  delete, the validation refusal) paint through the
+  catalog, three new keys in both tables. The i18n
+  pins move to 2870 checked lookups, 6891 dotted
+  literal sites, 1715 central keys and 470 GPUI-only.
+  Gate on the lane box (folk-labels34,
+  wondrous-treefrog-81662, rust large aarch64, https
+  clone reset to `6604cbb` plus the lane patch, patch
+  sha256
+  d9e1f32c66b17a8d2d99999f82fad6a0d47145aee1460e381e00e2500db84913
+  identical local and box before this entry, system link
+  libraries and cmake installed on the box, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 909 gpui-app tests
+  passed in the default configuration and 942 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). Still UNVERIFIED: the store-backed initial
+  label load (chat and message associations fill from
+  sync replay only, the standing bound), the egui
+  lists intro and create page behind the new-list
+  door, the business surface's remaining English
+  strings outside the labels pages, native-reference
+  pixel pairs for the bubble strip and the dropdown,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS.

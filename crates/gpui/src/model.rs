@@ -1323,19 +1323,45 @@ pub struct Call {
     pub duration_seconds: Option<u32>,
 }
 
-/// One label definition with the chats carrying it, the
-/// wire `LiveLabel` plus its chat associations folded into
-/// one row: labels are synced account state keyed by an
-/// opaque id, the color is the synced palette index, and
-/// `chat_ids` names only chats the roster knows. Message
-/// associations stay out of the port until a surface
-/// paints them.
+/// One label definition with the chats and messages
+/// carrying it, the wire `LiveLabel` plus its associations
+/// folded into one row: labels are synced account state
+/// keyed by an opaque id, the color is the synced palette
+/// index, and `chat_ids` names only chats the roster knows.
+/// `predefined_id` and `list_type` are the wire
+/// classification the sync carried (`LabelEdited`), kept
+/// whole so the filter dropdown can tell a custom list
+/// from a built-in kind or a predefined business label,
+/// the egui `is_custom_list` rule; neither is ever guessed
+/// from the name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
     pub id: String,
     pub name: String,
     pub color: i32,
     pub chat_ids: Vec<ChatId>,
+    /// Messages carrying this label, for the bubble tag
+    /// strip (the egui `message_tags` rule).
+    pub message_ids: Vec<MessageId>,
+    pub predefined_id: Option<i32>,
+    pub list_type: Option<i32>,
+}
+
+impl Label {
+    /// Whether this label is a custom list: the protocol's
+    /// own classification, the egui `is_custom_list` rule
+    /// whole. A modern custom list carries `list_type` 5, a
+    /// legacy one omits the kind and has no predefined id,
+    /// and every other kind is a built-in or predefined
+    /// business label, never a list the user made.
+    #[must_use]
+    pub fn is_custom_list(&self) -> bool {
+        match self.list_type {
+            Some(5) => true,
+            None | Some(0) => self.predefined_id.is_none(),
+            Some(_) => false,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2089,21 +2115,30 @@ impl DemoModel {
         ];
 
         // Labelled demo fixtures in the shape the live
-        // adapter files from `LabelEdited` and
-        // `ChatLabelChanged`, so the labels pages paint
-        // demo and live through one path.
+        // adapter files from `LabelEdited`,
+        // `ChatLabelChanged` and `MessageLabelChanged`, so
+        // the labels pages and the bubble tag strip paint
+        // demo and live through one path. Both stand as
+        // custom lists (no predefined id, no list kind),
+        // the legacy classification.
         let labels = vec![
             Label {
                 id: "demo-label-work".to_owned(),
                 name: "Work".to_owned(),
                 color: 2,
                 chat_ids: vec![ChatId(1), ChatId(2)],
+                message_ids: vec![MessageId(3)],
+                predefined_id: None,
+                list_type: None,
             },
             Label {
                 id: "demo-label-family".to_owned(),
                 name: "Family".to_owned(),
                 color: 5,
                 chat_ids: vec![ChatId(5)],
+                message_ids: Vec::new(),
+                predefined_id: None,
+                list_type: None,
             },
         ];
 
@@ -2275,6 +2310,15 @@ impl DemoModel {
             self.labels().into_iter().filter(|label| label.chat_ids.contains(&chat_id)).collect();
         tags.truncate(2);
         tags
+    }
+
+    /// Every tag for one message, in label-name order,
+    /// for the bubble's strip line (the egui
+    /// `message_tags` rule: no truncation, the strip wraps
+    /// inside the bubble).
+    #[must_use]
+    pub fn message_tags(&self, message_id: MessageId) -> Vec<&Label> {
+        self.labels().into_iter().filter(|label| label.message_ids.contains(&message_id)).collect()
     }
 
     #[must_use]
@@ -3085,11 +3129,14 @@ impl DemoModel {
         if self.chat(id).is_none() {
             return false;
         }
+        let gone: Vec<MessageId> =
+            self.messages.iter().filter(|m| m.chat_id == id).map(|m| m.id).collect();
         self.chats.retain(|chat| chat.id != id);
         self.messages.retain(|m| m.chat_id != id);
         self.drafts.remove(&id);
         for label in &mut self.labels {
             label.chat_ids.retain(|chat_id| *chat_id != id);
+            label.message_ids.retain(|message_id| !gone.contains(message_id));
         }
         if self.selected_chat == Some(id) {
             self.selected_chat = None;
@@ -3765,6 +3812,9 @@ impl DemoModel {
                 name: name.to_owned(),
                 color,
                 chat_ids: Vec::new(),
+                message_ids: Vec::new(),
+                predefined_id: None,
+                list_type: None,
             }),
         }
     }
@@ -3796,6 +3846,31 @@ impl DemoModel {
             }
         } else {
             label.chat_ids.retain(|id| *id != chat_id);
+        }
+        true
+    }
+
+    /// Adds or removes one message association. `false`
+    /// for an unknown label or message; setting the
+    /// standing value still answers `true`.
+    pub fn set_message_label(
+        &mut self,
+        label_id: &str,
+        message_id: MessageId,
+        labeled: bool,
+    ) -> bool {
+        if self.message(message_id).is_none() {
+            return false;
+        }
+        let Some(label) = self.labels.iter_mut().find(|label| label.id == label_id) else {
+            return false;
+        };
+        if labeled {
+            if !label.message_ids.contains(&message_id) {
+                label.message_ids.push(message_id);
+            }
+        } else {
+            label.message_ids.retain(|id| *id != message_id);
         }
         true
     }
@@ -4347,6 +4422,45 @@ mod tests {
         assert_eq!(work.chat_ids, vec![ChatId(3)]);
         assert!(model.delete_label("demo-label-work"));
         assert!(!model.delete_label("demo-label-work"));
+    }
+
+    #[test]
+    fn message_tags_and_custom_list_classification() {
+        let mut model = DemoModel::demo();
+        // The demo Work label tags message 3; Family
+        // joins it and name order leads.
+        let tags: Vec<&str> =
+            model.message_tags(MessageId(3)).iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(tags, vec!["Work"]);
+        assert!(model.set_message_label("demo-label-family", MessageId(3), true));
+        let tags: Vec<&str> =
+            model.message_tags(MessageId(3)).iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(tags, vec!["Family", "Work"]);
+        assert!(!model.set_message_label("missing", MessageId(3), true));
+        assert!(!model.set_message_label("demo-label-work", MessageId(99), true));
+        assert!(model.set_message_label("demo-label-work", MessageId(3), false));
+        let tags: Vec<&str> =
+            model.message_tags(MessageId(3)).iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(tags, vec!["Family"]);
+        // The custom-list split is the wire classification
+        // alone, the egui rule: modern custom 5, legacy
+        // unclassified, everything else never a list.
+        let label = |predefined_id, list_type| Label {
+            id: "x".to_owned(),
+            name: "X".to_owned(),
+            color: 0,
+            chat_ids: Vec::new(),
+            message_ids: Vec::new(),
+            predefined_id,
+            list_type,
+        };
+        assert!(label(None, Some(5)).is_custom_list());
+        assert!(label(None, None).is_custom_list());
+        assert!(label(None, Some(0)).is_custom_list());
+        assert!(!label(Some(1), None).is_custom_list());
+        assert!(!label(Some(1), Some(4)).is_custom_list());
+        assert!(!label(None, Some(1)).is_custom_list(), "built-in unread is no list");
+        assert!(!label(None, Some(3)).is_custom_list(), "built-in favorites is no list");
     }
 
     #[test]
