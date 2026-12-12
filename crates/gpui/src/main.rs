@@ -399,17 +399,95 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     live
 }
 
-/// Installs the log subscriber before anything spawns:
-/// WHATNEXT_LOG wins, else the persisted Advanced debug
-/// choice in this slot's settings document picks debug
-/// over info, the egui launch rule. The switch applies
-/// on restart, as its caption says.
+/// Wraps a debug-log writer so every line passes through
+/// the crash-report redaction pipeline before it reaches
+/// disk (the user's home prefix included, when the
+/// environment names one), the egui `scrub_log_writer`.
+/// Debug logs are the artifact users are asked to share
+/// when reporting bugs, so backend and library lines
+/// must not persist raw.
+fn scrub_log_writer<W: std::io::Write>(inner: W) -> core::debug::ScrubWriter<W> {
+    match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        Some(home) if !home.is_empty() => {
+            core::debug::ScrubWriter::with_home(inner, std::path::PathBuf::from(home))
+        }
+        _ => core::debug::ScrubWriter::new(inner),
+    }
+}
+
+/// Tracing layer feeding the in-app log ring: every
+/// event lands in `core::debug::log_ring` (redacted at
+/// push) beside the file layer, the egui
+/// `LogCaptureLayer`, so a live session is diagnosable
+/// without a terminal.
+struct LogCaptureLayer;
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _ctx: tracing_subscriber::layer::Context<'_, S>,
+    ) {
+        struct MessageVisitor(String);
+        impl tracing::field::Visit for MessageVisitor {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                } else if !self.0.is_empty() {
+                    self.0.push_str(&format!(" {}={value:?}", field.name()));
+                }
+            }
+        }
+        let mut visitor = MessageVisitor(String::new());
+        event.record(&mut visitor);
+        if let Ok(mut ring) = core::debug::log_ring().lock() {
+            ring.push(event.metadata().level().as_str(), event.metadata().target(), &visitor.0);
+        }
+    }
+}
+
+/// Tightens the debug folder on Unix: the folder itself
+/// owner-only (0700) and every file in it 0600, the
+/// egui `tighten_tree` over the debug dir after the
+/// appender creates today's file. Best effort: a file
+/// that cannot be tightened is left as it is, never a
+/// startup failure. Symlinks are not followed.
+#[cfg(unix)]
+fn tighten_debug_dir(dir: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_file() {
+            let _ = std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o600));
+        }
+    }
+}
+
+/// Installs the log subscriber before anything spawns,
+/// the egui launch rule: `--debug` on the command line
+/// or the persisted Advanced debug choice in this
+/// slot's settings document turns on structured tracing
+/// to rotating daily log files under the data dir's
+/// `debug/` folder, scrubbed before disk, with the
+/// in-app log ring beside it. The switch applies on
+/// restart, as its caption says; the flag is the
+/// one-launch spelling. WHATNEXT_LOG wins the level
+/// filter, else debug logging picks debug over the
+/// plain launch's info on stderr.
 fn init_logging() {
     let slot_doc = backend::data_dir().join("accounts").join(ACCOUNT_ID).join("settings.json");
-    let debug = std::fs::read_to_string(slot_doc)
+    let persisted = std::fs::read_to_string(slot_doc)
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .is_some_and(|doc| doc["advanced_debug"].as_bool().unwrap_or(false));
+    let flag = std::env::args().any(|arg| arg == "--debug");
+    let debug = platform::debug_logging_enabled(flag, persisted);
     let filter = std::env::var("WHATNEXT_LOG").unwrap_or_else(|_| {
         if debug {
             "debug".to_owned()
@@ -417,12 +495,35 @@ fn init_logging() {
             "info".to_owned()
         }
     });
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_new(filter)
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .try_init();
+    let env_filter = tracing_subscriber::EnvFilter::try_new(filter)
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    if !debug {
+        let _ = tracing_subscriber::fmt().with_env_filter(env_filter).try_init();
+        return;
+    }
+    let dir = backend::data_dir().join("debug");
+    let _ = std::fs::create_dir_all(&dir);
+    platform::prune_debug_logs(&dir);
+    let appender = tracing_appender::rolling::daily(&dir, "whatNext-debug.log");
+    // The appender creates today's file eagerly, so
+    // tighten the debug folder now that the fresh file
+    // exists. A file created by a midnight rotation
+    // during a long session still lands with default
+    // permissions inside the owner-only folder and is
+    // tightened at the next start.
+    #[cfg(unix)]
+    tighten_debug_dir(&dir);
+    let (writer, guard) = tracing_appender::non_blocking(appender);
+    // The writer guard is leaked on purpose: logging
+    // lives as long as the process.
+    std::mem::forget(guard);
+    let writer = scrub_log_writer(writer);
+    let file_layer =
+        tracing_subscriber::fmt::layer().with_writer(move || writer.clone()).with_ansi(false);
+    use tracing_subscriber::layer::SubscriberExt as _;
+    let subscriber =
+        tracing_subscriber::registry().with(env_filter).with(file_layer).with(LogCaptureLayer);
+    let _ = tracing::subscriber::set_global_default(subscriber);
 }
 
 /// Builds the crash report for a panic, stamped with

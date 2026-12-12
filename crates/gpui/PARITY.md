@@ -12327,3 +12327,32 @@ report at `missing_tiles=0` in both. A fourth fix
   only; native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows and
   macOS.
+- Batch 40 bug bundle lane (diagnostics against the
+  egui debug tracing). One real defect stood: the
+  Advanced debug logging switch promised verbose local
+  logs for bug reports, but the GPUI launch installed
+  only a stderr subscriber and ignored `--debug`
+  entirely, so no log file ever landed under the data
+  dir for a report to attach. The egui launch rule now
+  stands whole: `--debug` or the persisted choice
+  writes scrubbed daily log files under `debug/`
+  (home prefix and secrets redacted before disk, the
+  in-app log ring beside the file, owner-only folder
+  and files on Unix), WHATNEXT_LOG still wins the
+  filter, and the startup prune keeps the seven newest
+  daily files with its selection corrected to the
+  appender name prefix, since the date is the file
+  extension and an extension check selects nothing.
+  Gate on the lane box (folk-bugbundle40,
+  resolved-yak-57695, rust large aarch64, https clone
+  of the lane branch, system link libraries, cmake
+  and libdbus installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean, 959 gpui-app
+  tests passed, 0 failed, 2 ignored doc tests. Still
+  UNVERIFIED: a live launch writing and rotating the
+  file on a real account, the debug inspector, state
+  dump, diagnostic bundle zip and dev protocol (debug
+  and test builds only in egui, no GPUI surface yet),
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
