@@ -5028,7 +5028,7 @@ impl BackendPort for DemoBackend {
             return Err(BackendError::Invalid("A contact needs a name and a phone number."));
         }
         let id =
-            self.model.send_message_to(chat_id, name.trim()).ok_or(BackendError::EmptyMessage)?;
+            self.model.send_contact_to(chat_id, name, phone).ok_or(BackendError::EmptyMessage)?;
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(id)
@@ -7436,7 +7436,14 @@ mod tests {
         // The demo roster carries no phone numbers.
         assert!(backend.contacts().is_empty());
         backend.send_contact(ChatId(1), "Alya", "628123456789").unwrap();
-        assert_eq!(backend.messages(ChatId(1)).unwrap().pop().unwrap().body, "Alya");
+        let sent = backend.messages(ChatId(1)).unwrap().pop().unwrap();
+        assert_eq!(sent.kind, crate::model::MessageKind::Contact);
+        assert_eq!(sent.body, "Alya");
+        assert_eq!(
+            sent.contact.as_ref().map(|contact| contact.phone.as_str()),
+            Some("628123456789"),
+            "the card keeps the number, not just the name"
+        );
         assert!(backend.send_contact(ChatId(1), "Alya", "no digits").is_err());
 
         backend.forward_message(id, ChatId(3)).unwrap();

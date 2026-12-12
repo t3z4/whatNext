@@ -1021,6 +1021,60 @@ impl ContactDraft {
     }
 }
 
+/// Splits an international number into the country its
+/// dial code names and the national remainder, for the
+/// contact form's Country row and national field: the
+/// egui `split_international` whole. The match is the
+/// longest dial code in the shared country table that
+/// prefixes the number's digits; a shared zone code
+/// names the locale's own country when it is among
+/// them, then the zone's main country, then the
+/// table's first. A number no dial code prefixes (or
+/// no digits at all) splits as the locale's country
+/// with every digit national.
+#[must_use]
+pub fn split_international(number: &str) -> (&'static core::countries::Country, String) {
+    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+    let mut best: Option<&'static core::countries::Country> = None;
+    for country in core::countries::COUNTRIES {
+        if digits.starts_with(country.dial)
+            && best.is_none_or(|b| country.dial.len() > b.dial.len())
+        {
+            best = Some(country);
+        }
+    }
+    let Some(head) = best else {
+        return (core::countries::default_country(), digits);
+    };
+    let zone: Vec<&'static core::countries::Country> =
+        core::countries::COUNTRIES.iter().filter(|c| c.dial == head.dial).collect();
+    let chosen = if zone.len() == 1 {
+        head
+    } else {
+        const ZONE_MAIN: &[(&str, &str)] = &[
+            ("1", "US"),
+            ("7", "RU"),
+            ("39", "IT"),
+            ("44", "GB"),
+            ("47", "NO"),
+            ("61", "AU"),
+            ("358", "FI"),
+        ];
+        let local = core::countries::default_country();
+        zone.iter()
+            .copied()
+            .find(|c| c.iso == local.iso)
+            .or_else(|| {
+                ZONE_MAIN
+                    .iter()
+                    .find(|(dial, _)| *dial == head.dial)
+                    .and_then(|(_, iso)| zone.iter().copied().find(|c| c.iso == *iso))
+            })
+            .unwrap_or(head)
+    };
+    (chosen, digits[chosen.dial.len()..].to_owned())
+}
+
 /// Why the contact form cannot save yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContactError {
@@ -1433,6 +1487,25 @@ impl NewChatState {
         self.contact = ContactDraft {
             phone_national: national.into(),
             country_iso: self.contact.country_iso.clone(),
+            ..ContactDraft::default()
+        };
+        self.page = NewChatPage::ContactForm;
+        self.highlight = 0;
+        self.notice = None;
+    }
+
+    /// Seeds the contact form from a shared contact
+    /// card: the card's name stands as the first name
+    /// and its number splits into the country its dial
+    /// code names and the national remainder, the egui
+    /// `ContactAdd` landing. Nothing saves until the
+    /// form's own Save runs. Opens the form.
+    pub fn begin_contact_card(&mut self, name: &str, phone: &str) {
+        let (country, national) = split_international(phone);
+        self.contact = ContactDraft {
+            first_name: name.trim().to_owned(),
+            country_iso: country.iso.to_owned(),
+            phone_national: national,
             ..ContactDraft::default()
         };
         self.page = NewChatPage::ContactForm;
@@ -4993,6 +5066,22 @@ mod tests {
         assert_eq!(state.contact.country_iso, "ID");
         assert_eq!(state.contact.first_name, "Rifan");
         assert_eq!(state.contact.phone_national, "85196519731");
+    }
+
+    /// A shared card seeds the form split: name whole,
+    /// country from the dial code, national remainder,
+    /// so Save composes the card's number back exactly
+    /// instead of doubling the dial code.
+    #[test]
+    fn contact_card_seeds_the_form_split() {
+        let mut state = NewChatState::new();
+        state.begin_contact_card("Alya", "+62 812-3456-789");
+        assert_eq!(state.page, NewChatPage::ContactForm);
+        assert_eq!(state.contact.first_name, "Alya");
+        assert_eq!(state.contact.country_iso, "ID");
+        assert_eq!(state.contact.phone_national, "8123456789");
+        assert_eq!(split_international("15550101010").0.iso, "US");
+        assert_eq!(split_international("15550101010").1, "5550101010");
     }
 
     /// Keyboard walks the picker rows with wraparound and

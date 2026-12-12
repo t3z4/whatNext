@@ -283,11 +283,22 @@ pub enum MessageKind {
     Voice,
     Document,
     Location,
+    /// A shared contact card; the standing rides
+    /// [`Message::contact`].
+    Contact,
     /// A poll; the standing rides [`Message::poll`].
     Poll,
     /// An event invitation; the standing rides
     /// [`Message::event`].
     Event,
+    /// A message whose content this client cannot
+    /// render (a live location share above all): one
+    /// quiet centered system line carrying the
+    /// not-supported notice, never a participant
+    /// bubble, the core `Unsupported` kind whole. The
+    /// body holds the payload kind's label for
+    /// previews, search and export.
+    Unsupported,
     /// An official notice the service placed in the
     /// conversation; which one rides [`Message::notice`]
     /// and the body carries its own text. Never a
@@ -385,6 +396,19 @@ impl PollMessage {
     pub fn quiz_revealed(&self, mine: bool) -> bool {
         self.correct.is_some() && (mine || !self.my_votes.is_empty())
     }
+}
+
+/// A shared contact card's standing, the wire
+/// `LiveMessageKind::Contact` whole: the display name
+/// the card paints (also the message body, for
+/// previews, quotes and search) and the phone label
+/// under it, which the card's Message and Add rows
+/// act on. The core `Contact { name, phone }` kind
+/// whole.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ContactMessage {
+    pub name: String,
+    pub phone: String,
 }
 
 /// An event message's standing, the wire
@@ -599,6 +623,10 @@ pub struct Message {
     /// [`MessageKind::Poll`], whose body carries the
     /// question for previews, quotes and search.
     pub poll: Option<PollMessage>,
+    /// The contact standing; `Some` exactly for
+    /// [`MessageKind::Contact`], whose body carries
+    /// the name for previews, quotes and search.
+    pub contact: Option<ContactMessage>,
     /// The event standing; `Some` exactly for
     /// [`MessageKind::Event`], whose body carries the
     /// name for previews, quotes and search.
@@ -647,6 +675,7 @@ impl Message {
             video_source: None,
             video_fetch: StatusMediaFetch::Ready,
             poll: None,
+            contact: None,
             event: None,
             link_preview: None,
             notice: None,
@@ -727,6 +756,8 @@ impl Message {
                 MessageKind::Document => label("message.document").to_owned(),
                 MessageKind::Text
                 | MessageKind::Location
+                | MessageKind::Contact
+                | MessageKind::Unsupported
                 | MessageKind::Poll
                 | MessageKind::Event
                 | MessageKind::Notice => label("view_once.label").to_owned(),
@@ -758,7 +789,11 @@ impl Message {
             MessageKind::Location => labelled(label("attach.location"), &painted),
             // The body carries the question and the name,
             // the egui preview for both kinds.
-            MessageKind::Poll | MessageKind::Event | MessageKind::Notice => painted,
+            MessageKind::Contact
+            | MessageKind::Unsupported
+            | MessageKind::Poll
+            | MessageKind::Event
+            | MessageKind::Notice => painted,
         }
     }
 
@@ -2780,6 +2815,7 @@ impl DemoModel {
             correct: poll.correct,
             voters: Vec::new(),
         });
+        let contact = original.contact.clone();
         let event = original.event.as_ref().map(|event| EventMessage {
             canceled: false,
             my_rsvp: None,
@@ -2797,6 +2833,7 @@ impl DemoModel {
             copy.gif_playback = video.1;
             copy.video_source = video.2;
             copy.poll = poll;
+            copy.contact = contact;
             copy.event = event;
             copy.forwarded = true;
             copy.forwarding_score = forwarding_score;
@@ -2964,6 +3001,7 @@ impl DemoModel {
             Some(message) => {
                 message.deleted = true;
                 message.body.clear();
+                message.contact = None;
                 message.media_bytes = None;
                 message.video_source = None;
                 message.reactions.clear();
@@ -2986,6 +3024,23 @@ impl DemoModel {
             }
             None => false,
         }
+    }
+
+    /// Files an outgoing contact card with its
+    /// standing, the demo send; the body carries the
+    /// name, the egui demo contact echo.
+    pub fn send_contact_to(
+        &mut self,
+        chat_id: ChatId,
+        name: &str,
+        phone: &str,
+    ) -> Option<MessageId> {
+        let id = self.send_typed_to(chat_id, MessageKind::Contact, name.trim(), None, false)?;
+        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+            message.contact =
+                Some(ContactMessage { name: name.trim().to_owned(), phone: phone.to_owned() });
+        }
+        Some(id)
     }
 
     /// Files an outgoing poll with its standing, the

@@ -254,6 +254,8 @@ pub fn visible_text(message: &Message) -> &str {
         }
         MessageKind::Voice
         | MessageKind::Location
+        | MessageKind::Contact
+        | MessageKind::Unsupported
         | MessageKind::Poll
         | MessageKind::Event
         | MessageKind::Notice => "",
@@ -339,6 +341,7 @@ mod tests {
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
+            contact: None,
             event: None,
             link_preview: None,
             notice: None,
