@@ -4886,8 +4886,11 @@ mod tests {
         // button label, and the shell lane lock gate
         // names its catalog rows at the title, prompt,
         // error, action and field sites over keys the
-        // catalog already carried.
-        assert_eq!(checked, 3122, "statically named lookup keys scanned");
+        // catalog already carried. 3123 at batch 37: the
+        // chat list lane picker names community.new at
+        // its New community row over a key the catalog
+        // already carried.
+        assert_eq!(checked, 3123, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17169,8 +17172,9 @@ mod tests {
         // lookup sites, the order card business.order
         // sites, and the shell lane lock gate lookup
         // sites and their test literals over keys the
-        // catalog already carried.
-        assert_eq!(checked, 7371, "key-shaped literal sites scanned");
+        // catalog already carried. 7372 at batch 37: the
+        // chat list lane picker community.new site.
+        assert_eq!(checked, 7372, "key-shaped literal sites scanned");
     }
 
     #[test]
