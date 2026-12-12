@@ -3651,8 +3651,9 @@ mod driver {
                     // alone at picker width; sticker and GIF
                     // lists are empty on this device, so those
                     // tabs paint their honest empty states.
-                    let props =
+                    let mut props =
                         media::PickerProps::new(theme, &self.picker_state, &self.emojis, &[], &[]);
+                    props.locale = self.locale;
                     div()
                         .size_full()
                         .flex()
@@ -3732,7 +3733,7 @@ mod driver {
                         locale: self.locale,
                         preview: None,
                         ready: false,
-                        error: Some("No camera is available on this device."),
+                        error: Some(crate::i18n::t("attach.camera_capture_failed", self.locale)),
                         width: 440.0,
                     };
                     div()
