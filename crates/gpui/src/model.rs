@@ -1616,6 +1616,7 @@ pub struct DemoModel {
     selected_chat: Option<ChatId>,
     search_query: String,
     filter: ChatFilter,
+    label_filter: Option<String>,
     drafts: BTreeMap<ChatId, String>,
     now_minutes: i64,
     next_message_id: u64,
@@ -2083,6 +2084,7 @@ impl DemoModel {
             selected_chat: Some(ChatId(1)),
             search_query: String::new(),
             filter: ChatFilter::All,
+            label_filter: None,
             drafts: BTreeMap::new(),
             now_minutes: DEMO_NOW_MINUTES,
             next_message_id,
@@ -2127,6 +2129,7 @@ impl DemoModel {
             selected_chat: None,
             search_query: String::new(),
             filter: ChatFilter::All,
+            label_filter: None,
             drafts: drafts.into_iter().filter(|(_, draft)| !draft.is_empty()).collect(),
             now_minutes,
             next_message_id,
@@ -2203,6 +2206,40 @@ impl DemoModel {
         self.filter = filter;
     }
 
+    /// The label narrowing the chat list, if one stands:
+    /// a label is a filter chip beside the built-in chips,
+    /// never a second narrowing over them (the egui Lists
+    /// construction).
+    #[must_use]
+    pub fn label_filter(&self) -> Option<&str> {
+        self.label_filter.as_deref()
+    }
+
+    pub fn set_label_filter(&mut self, label_id: Option<String>) {
+        self.label_filter = label_id;
+    }
+
+    /// The label the filter names, resolved against the
+    /// standing set; a deleted label resolves to `None`
+    /// so callers clear the filter instead of naming a
+    /// label that no longer exists.
+    #[must_use]
+    pub fn label_filter_label(&self) -> Option<&Label> {
+        let id = self.label_filter.as_deref()?;
+        self.labels.iter().find(|label| label.id == id)
+    }
+
+    /// Up to two tags for one chat, in label-name order,
+    /// for the chat row's snippet line (the egui
+    /// `chat_tags` rule).
+    #[must_use]
+    pub fn chat_tags(&self, chat_id: ChatId) -> Vec<&Label> {
+        let mut tags: Vec<&Label> =
+            self.labels().into_iter().filter(|label| label.chat_ids.contains(&chat_id)).collect();
+        tags.truncate(2);
+        tags
+    }
+
     #[must_use]
     pub fn search_query(&self) -> &str {
         &self.search_query
@@ -2226,6 +2263,13 @@ impl DemoModel {
             .chats
             .iter()
             .filter(|chat| self.filter.matches(chat))
+            .filter(|chat| match self.label_filter_label() {
+                Some(label) => label.chat_ids.contains(&chat.id),
+                // No label filter, or its label was deleted
+                // under it: the list stands unnarrowed
+                // until the caller clears the stale id.
+                None => true,
+            })
             .filter(|chat| query.is_empty() || self.chat_matches(chat, &query))
             .collect();
         visible.sort_by(|a, b| {
@@ -3683,6 +3727,9 @@ impl DemoModel {
     pub fn delete_label(&mut self, id: &str) -> bool {
         let before = self.labels.len();
         self.labels.retain(|label| label.id != id);
+        if self.label_filter.as_deref() == Some(id) {
+            self.label_filter = None;
+        }
         self.labels.len() != before
     }
 
@@ -4253,6 +4300,25 @@ mod tests {
         assert_eq!(work.chat_ids, vec![ChatId(3)]);
         assert!(model.delete_label("demo-label-work"));
         assert!(!model.delete_label("demo-label-work"));
+    }
+
+    #[test]
+    fn label_filter_narrows_the_list_and_tags_lead_in_name_order() {
+        let mut model = DemoModel::demo();
+        // Work tags chats 1 and 2; Family tags chat 5.
+        let tags: Vec<&str> = model.chat_tags(ChatId(1)).iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(tags, vec!["Work"]);
+        assert!(model.set_chat_label("demo-label-family", ChatId(1), true));
+        let tags: Vec<&str> = model.chat_tags(ChatId(1)).iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(tags, vec!["Family", "Work"], "name order, capped at two");
+        model.set_label_filter(Some("demo-label-work".to_owned()));
+        let visible: Vec<u32> = model.visible_chats().iter().map(|chat| chat.id.0).collect();
+        assert_eq!(visible.len(), 2);
+        assert!(visible.contains(&1) && visible.contains(&2));
+        // Deleting the filtering label clears the filter.
+        assert!(model.delete_label("demo-label-work"));
+        assert_eq!(model.label_filter(), None);
+        assert!(model.visible_chats().len() > 2);
     }
 
     #[test]

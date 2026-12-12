@@ -1188,7 +1188,7 @@ pub fn sort_labels_by_name(labels: &mut [Label]) {
 
 /// The label editor's draft; `id` is `None` for a label
 /// being created.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelDraft {
     /// Id being edited; `None` creates a new label.
     pub id: Option<String>,
@@ -1198,22 +1198,97 @@ pub struct LabelDraft {
     pub color: i32,
 }
 
+impl Default for LabelDraft {
+    /// A new label opens on palette index 5, the egui
+    /// editor's standing color, not on the first swatch.
+    fn default() -> Self {
+        Self { id: None, name: String::new(), color: 5 }
+    }
+}
+
+/// The native label-name cap (WAWeb
+/// `LABEL_NAME_MAX_LENGTH`): editor fields truncate at
+/// 100 characters on a character boundary.
+pub const LABEL_NAME_MAX: usize = 100;
+
+/// Truncates a label name being typed to
+/// [`LABEL_NAME_MAX`] characters.
+pub fn cap_label_name(name: &mut String) {
+    if name.chars().count() > LABEL_NAME_MAX {
+        *name = name.chars().take(LABEL_NAME_MAX).collect();
+    }
+}
+
 impl LabelDraft {
     /// Why the draft cannot save yet, against the standing
-    /// labels; `None` when it can. A name another label
-    /// already holds is refused, the native editor's rule;
-    /// the label being edited never blocks itself.
+    /// labels, as an i18n key the caller resolves in its
+    /// locale; `None` when it can. A name another label
+    /// already holds is refused under a Unicode case fold
+    /// (the egui `label_name_error` rule), the native
+    /// editor's rule; the label being edited never blocks
+    /// itself.
     #[must_use]
     pub fn validation_error(&self, standing: &[Label]) -> Option<&'static str> {
         let name = self.name.trim();
         if name.is_empty() {
-            return Some("Choose a name for your label.");
+            return Some("labels.name_required");
         }
+        let folded = name.to_lowercase();
         let taken = standing.iter().any(|label| {
-            Some(&label.id) != self.id.as_ref() && label.name.trim().eq_ignore_ascii_case(name)
+            Some(&label.id) != self.id.as_ref() && label.name.trim().to_lowercase() == folded
         });
-        taken.then_some("This name is in use. Choose a different name.")
+        taken.then_some("labels.name_in_use")
     }
+}
+
+/// One label validation key in `locale`, resolved
+/// through literal lookups so the i18n guard can trace
+/// every key the editor can paint.
+#[must_use]
+pub fn label_error_text(key: &str, locale: Locale) -> &'static str {
+    match key {
+        "labels.name_in_use" => i18n::t("labels.name_in_use", locale),
+        _ => i18n::t("labels.name_required", locale),
+    }
+}
+
+/// The tag chip ink for one label color over the panel:
+/// the palette color stepped toward the primary text
+/// token until it clears 4.5:1 on its own tinted fill,
+/// core's `label_tag_color` rule, so a pale palette
+/// color never paints illegible tag text.
+#[must_use]
+pub fn label_tag_ink(color: Color, panel: Color, text: Color) -> Color {
+    fn luminance(color: Color) -> f32 {
+        let channel = |shift: u32| {
+            let value = ((color.hex >> shift) & 0xff) as f32 / 255.0;
+            if value <= 0.03928 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (hi, lo) = {
+            let (x, y) = (luminance(a), luminance(b));
+            if x >= y {
+                (x, y)
+            } else {
+                (y, x)
+            }
+        };
+        (hi + 0.05) / (lo + 0.05)
+    }
+    let fill = panel.mix(color, 0.22);
+    for step in 0..=20 {
+        let candidate = color.mix(text, step as f32 / 20.0);
+        if contrast(candidate, fill) >= 4.5 {
+            return candidate;
+        }
+    }
+    text
 }
 
 // ----------------------------------------------------------------
@@ -5409,8 +5484,16 @@ fn label_row<T: 'static>(
     let seat = colors.bg_panel.mix(color, 0.22);
     let filter_id = label.id.clone();
     let edit_id = label.id.clone();
+    let row_label = if label.chat_count == 1 {
+        format!("{}, 1 chat", label.name)
+    } else {
+        format!("{}, {} chats", label.name, label.chat_count)
+    };
+    let edit_label = format!("Edit label: {}", label.name);
     div()
         .id(("business-label", index))
+        .role(Role::Button)
+        .aria_label(row_label)
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -5455,15 +5538,18 @@ fn label_row<T: 'static>(
                         }),
                 ),
         )
-        .child(icon_button(
-            theme,
-            ("business-label-edit", index),
-            Icon::Edit,
-            "Edit label",
-            BusinessAction::EditLabel(Some(edit_id)),
-            weak,
-            on_action,
-        ))
+        .child(
+            icon_button(
+                theme,
+                ("business-label-edit", index),
+                Icon::Edit,
+                "Edit label",
+                BusinessAction::EditLabel(Some(edit_id)),
+                weak,
+                on_action,
+            )
+            .aria_label(edit_label),
+        )
         .on_click(crate::r#virtual::dispatch(
             weak,
             on_action,
@@ -5578,7 +5664,7 @@ fn label_editor_body<T: 'static>(
                 div()
                     .id(("business-label-color", index as usize))
                     .role(Role::Button)
-                    .aria_label("Label color")
+                    .aria_label(format!("Color {}", index + 1))
                     .size(px(44.0))
                     .flex_none()
                     .rounded_full()
@@ -5617,7 +5703,7 @@ fn label_editor_body<T: 'static>(
     }
     let error = draft
         .validation_error(props.labels)
-        .map(str::to_owned)
+        .map(|key| label_error_text(key, Locale::En).to_owned())
         .or_else(|| props.state.save_failed.clone());
     body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
         pill_button(
@@ -6162,9 +6248,30 @@ mod tests {
         let standing =
             vec![Label { id: "1".to_owned(), name: "Orders".to_owned(), color: 0, chat_count: 2 }];
         let mut label = LabelDraft { name: "orders".to_owned(), ..LabelDraft::default() };
-        assert!(label.validation_error(&standing).is_some());
+        assert_eq!(label.validation_error(&standing), Some("labels.name_in_use"));
         label.id = Some("1".to_owned());
         assert_eq!(label.validation_error(&standing), None);
+        // The duplicate fold is Unicode, not ASCII only,
+        // and the error is a key each locale resolves.
+        let accented = vec![Label {
+            id: "2".to_owned(),
+            name: "\u{c9}cole".to_owned(),
+            color: 0,
+            chat_count: 0,
+        }];
+        let draft = LabelDraft { name: "\u{e9}cole".to_owned(), ..LabelDraft::default() };
+        assert_eq!(draft.validation_error(&accented), Some("labels.name_in_use"));
+        assert_eq!(LabelDraft::default().validation_error(&[]), Some("labels.name_required"));
+        // A new label opens on the egui editor's color.
+        assert_eq!(LabelDraft::default().color, 5);
+        let mut long = "a".repeat(120);
+        cap_label_name(&mut long);
+        assert_eq!(long.chars().count(), LABEL_NAME_MAX);
+        // A pale palette color steps toward the ink on
+        // its tint; a legible one stands as itself.
+        let panel = Color::opaque(0xff_ffff);
+        let text = Color::opaque(0x11_1b21);
+        assert_ne!(label_tag_ink(label_color(2), panel, text), label_color(2));
     }
 
     #[test]

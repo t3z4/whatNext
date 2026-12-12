@@ -10241,4 +10241,84 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs for the list, the
   typing line and its expiry against a live linked
   account, GPU window paint and frame time, live QR
+- Batch 33 labels lane (branch `feat/gpui-labels33` over
+  batch 32 `cbb90e0`). Labels, starred, blocked and
+  in-chat search audited against the egui contracts and
+  the native anatomy; the destinations stand as coded.
+  The one gap proven in code: in-chat stepping wrapped
+  at both ends and both steppers answered whenever a
+  match stood, where the egui strip clamps and rests
+  the arrow at its end disabled. On the newest match,
+  next jumped to the oldest instead of resting, and on
+  the oldest, previous jumped to the newest. Stepping
+  now clamps through the one step decision, each
+  stepper answers only while a step would move, and
+  the bar paints the resting arrow disabled, the egui
+  rule. The renamed test locks both ends, the counter
+  and the directional stepper answers. No new UI
+  wording, so the i18n pins stand. Gate on the lane
+  box (folk-labels33, sincere-sheepdog-89680, rust
+  large aarch64, https clone of `gpui` reset to
+  `cbb90e0` plus the lane patch, patch sha256
+  dc8816709aee81e8b0c986a7ab76aa89e74a82add595d6c5ce7e4d10bd1ab3d5
+  identical local and box, system link libraries plus
+  libdbus-1-dev installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 895 gpui-app tests passed in the
+  default configuration and 928 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: the bar paint change is which stepper rests
+  disabled, proven by the state test, not a new
+  surface. Still UNVERIFIED: native-reference pixel
+  pairs for labels, starred, blocked and the in-chat
+  bar, GPU window paint and frame time, the disabled
+  stepper paint live in a real window, live QR
+  pairing, Windows and macOS.
+- Batch 33 labels lane (branch `feat/gpui-labels33` over
+  `cbb90e0`). Chat rows now wear their label tags: up to
+  two, in label-name order, leading the snippet line as
+  20 pt tinted pills with the identity dot and the
+  contrast-stepped ink core's `label_tag_color` rule
+  gives, standing down while Select chats stands, and
+  named in the row's accessible description. A label
+  filters the chat list the egui way: the business
+  labels row narrows the list over the All base instead
+  of opening the search label page, the active label
+  rides as the selected chip in the filter row and
+  pressing it (or picking a built-in chip) clears back
+  to All, the Archived entry stands down while it
+  narrows, an empty result names the label with the
+  view-all link, and deleting the filtering label
+  clears the filter. The label editor follows the
+  native rules it missed: a new label opens on palette
+  index 5, the name caps at 100 characters in both
+  editors, and the duplicate-name refusal folds Unicode
+  case and resolves through the catalog in both locales
+  instead of painting English in the Indonesian editor
+  (the backend name rule folds the same way). Business
+  label rows and swatches carry distinct accessible
+  names. The i18n pins move to 2829 checked lookups and
+  6834 dotted literal sites. Gate on the lane box
+  (folk-labels33b, close-ladybug-02728, rust large
+  aarch64, clone of the gpui branch at the base plus
+  the lane patch, patch sha256
+  c924bc1e9716c501c27e555fc1d7f93b9c4e0546031b962c4a51030cc86587d2
+  identical local and box, system link libraries
+  installed on the box, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  896 gpui-app tests passed in the default
+  configuration and 929 with `headless-shots` (0 failed
+  in both; 1 ignored capture with the feature, 2
+  ignored doc tests in both). Still UNVERIFIED:
+  message label associations, tags and the message
+  label picker (the port carries no message
+  associations yet), the filter-row labels dropdown
+  and the custom-list versus predefined-label split
+  (the port label carries no predefined or list kind),
+  the business surface's remaining English strings,
+  native-reference pixel pairs for the tag pills and
+  label chip, GPU window paint and frame time, live QR
   pairing, Windows and macOS.

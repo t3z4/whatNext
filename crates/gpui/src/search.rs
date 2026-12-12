@@ -18,8 +18,8 @@
 //! stay searchable and wear their Archived tag in the results,
 //! the way the archive is a flag and not a deletion. In-chat
 //! search is the bar that replaces the conversation header:
-//! pill, match counter, previous and next steppers that wrap
-//! around the ends, and the close disc; the bubble side is
+//! pill, match counter, previous and next steppers that rest
+//! disabled at the ends, and the close disc; the bubble side is
 //! [`render_highlighted_text`], which paints every match in
 //! the selection wash and the standing match stronger, so the
 //! conversation only has to say which occurrence is current.
@@ -922,8 +922,9 @@ pub fn snippet_segments(text: &str, query: &str, max_chars: usize) -> Vec<(Strin
 /// In-chat search over one conversation: the query, the
 /// match list the caller's archive found (oldest first, the
 /// order stepping walks), and which match stands current.
-/// Stepping wraps at both ends, the native behavior: past
-/// the newest match, next lands on the oldest.
+/// Stepping clamps at both ends, the egui strip's rule: the
+/// arrow at its end rests disabled instead of wrapping, so
+/// the ends of the match list feel like ends.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct InChatState {
     /// Whether the search bar replaces the header.
@@ -983,15 +984,15 @@ impl InChatState {
         self.current.and_then(|index| self.matches.get(index).copied())
     }
 
-    /// Step to the next (newer) match, wrapping past the
-    /// newest to the oldest. Returns the match to scroll to,
-    /// `None` when there is nothing to step through.
+    /// Step to the next (newer) match, clamped at the
+    /// newest. Returns the match to scroll to, `None` when
+    /// there is nothing to step through.
     pub fn step_next(&mut self) -> Option<MessageId> {
         self.step(1)
     }
 
-    /// Step to the previous (older) match, wrapping past the
-    /// oldest to the newest.
+    /// Step to the previous (older) match, clamped at the
+    /// oldest.
     pub fn step_previous(&mut self) -> Option<MessageId> {
         self.step(-1)
     }
@@ -1001,9 +1002,12 @@ impl InChatState {
             self.current = None;
             return None;
         }
+        // No standing match steps from the newest, where a
+        // fresh query lands; the clamp keeps both ends
+        // standing instead of wrapping to the far end.
         let len = self.matches.len() as i64;
-        let from = self.current.map_or(if delta > 0 { -1 } else { 0 }, |index| index as i64);
-        let next = (from + delta).rem_euclid(len);
+        let from = self.current.map_or(len - 1, |index| index as i64);
+        let next = (from + delta).clamp(0, len - 1);
         self.current = usize::try_from(next).ok();
         self.current_match()
     }
@@ -1038,10 +1042,28 @@ impl InChatState {
         }
     }
 
-    /// Whether the steppers answer: only with matches.
+    /// Whether the previous (older) stepper answers: a step
+    /// would move, so it rests disabled on the oldest match
+    /// and with no matches at all.
     #[must_use]
-    pub fn can_step(&self) -> bool {
-        !self.matches.is_empty()
+    pub fn can_step_previous(&self) -> bool {
+        self.can_step(-1)
+    }
+
+    /// Whether the next (newer) stepper answers, the mirror
+    /// of [`InChatState::can_step_previous`] at the newest.
+    #[must_use]
+    pub fn can_step_next(&self) -> bool {
+        self.can_step(1)
+    }
+
+    fn can_step(&self, delta: i64) -> bool {
+        if self.matches.is_empty() {
+            return false;
+        }
+        let len = self.matches.len() as i64;
+        let from = self.current.map_or(len - 1, |index| index as i64);
+        (from + delta).clamp(0, len - 1) != from
     }
 }
 
@@ -3630,8 +3652,9 @@ fn confirm_overlay<T: 'static>(
 
 /// The in-chat search bar, spanning the conversation column
 /// where the header stood: pill, match counter as a polite
-/// status, previous and next steppers (inert with no
-/// matches), and the close disc. Stepping wraps; the caller
+/// status, previous and next steppers (each inert at its
+/// end of the match list), and the close disc. Stepping
+/// clamps; the caller
 /// scrolls to [`InChatState::current_match`] after applying
 /// the step action.
 pub fn render_in_chat_bar<T: 'static>(
@@ -3675,45 +3698,46 @@ pub fn render_in_chat_bar<T: 'static>(
                 .child(counter),
         );
     }
-    if state.can_step() {
-        bar = bar
-            .child(icon_button(
-                theme,
-                "search-in-chat-previous",
-                Icon::ChevronUp,
-                i18n::t("search.previous_match", locale).to_owned(),
-                colors.text_secondary,
-                false,
-                SearchAction::InChatPrevious,
-                cx,
-                on_action,
-            ))
-            .child(icon_button(
-                theme,
-                "search-in-chat-next",
-                Icon::ChevronDown,
-                i18n::t("search.next_match", locale).to_owned(),
-                colors.text_secondary,
-                false,
-                SearchAction::InChatNext,
-                cx,
-                on_action,
-            ));
+    bar = if state.can_step_previous() {
+        bar.child(icon_button(
+            theme,
+            "search-in-chat-previous",
+            Icon::ChevronUp,
+            i18n::t("search.previous_match", locale).to_owned(),
+            colors.text_secondary,
+            false,
+            SearchAction::InChatPrevious,
+            cx,
+            on_action,
+        ))
     } else {
-        bar = bar
-            .child(icon_button_disabled(
-                theme,
-                "search-in-chat-previous-disabled",
-                Icon::ChevronUp,
-                i18n::t("search.previous_match", locale).to_owned(),
-            ))
-            .child(icon_button_disabled(
-                theme,
-                "search-in-chat-next-disabled",
-                Icon::ChevronDown,
-                i18n::t("search.next_match", locale).to_owned(),
-            ));
-    }
+        bar.child(icon_button_disabled(
+            theme,
+            "search-in-chat-previous-disabled",
+            Icon::ChevronUp,
+            i18n::t("search.previous_match", locale).to_owned(),
+        ))
+    };
+    bar = if state.can_step_next() {
+        bar.child(icon_button(
+            theme,
+            "search-in-chat-next",
+            Icon::ChevronDown,
+            i18n::t("search.next_match", locale).to_owned(),
+            colors.text_secondary,
+            false,
+            SearchAction::InChatNext,
+            cx,
+            on_action,
+        ))
+    } else {
+        bar.child(icon_button_disabled(
+            theme,
+            "search-in-chat-next-disabled",
+            Icon::ChevronDown,
+            i18n::t("search.next_match", locale).to_owned(),
+        ))
+    };
     bar.child(icon_button(
         theme,
         "search-in-chat-close",
@@ -4464,24 +4488,35 @@ mod tests {
     }
 
     #[test]
-    fn in_chat_steps_wrap_and_count() {
+    fn in_chat_steps_clamp_at_both_ends_and_count() {
         let mut search = InChatState::default();
         search.open(ChatId(1));
         assert_eq!(search.counter_label(Locale::En), "");
         search.set_query("slice");
         assert_eq!(search.counter_label(Locale::En), "No results");
         assert_eq!(search.counter_label(Locale::Id), "Tidak ada hasil");
-        assert!(!search.can_step());
+        assert!(!search.can_step_previous());
+        assert!(!search.can_step_next());
         assert_eq!(search.step_next(), None);
         search.set_matches(vec![MessageId(1), MessageId(2), MessageId(3)]);
         // Lands on the newest first.
         assert_eq!(search.current_match(), Some(MessageId(3)));
         assert_eq!(search.counter_label(Locale::En), "3/3");
-        // Next wraps to the oldest, previous wraps back.
-        assert_eq!(search.step_next(), Some(MessageId(1)));
-        assert_eq!(search.counter_label(Locale::En), "1/3");
-        assert_eq!(search.step_previous(), Some(MessageId(3)));
+        // Next rests on the newest instead of wrapping to
+        // the oldest, and its stepper stands disabled there
+        // while previous still answers.
+        assert!(!search.can_step_next());
+        assert!(search.can_step_previous());
+        assert_eq!(search.step_next(), Some(MessageId(3)));
+        assert_eq!(search.counter_label(Locale::En), "3/3");
         assert_eq!(search.step_previous(), Some(MessageId(2)));
+        assert_eq!(search.step_previous(), Some(MessageId(1)));
+        // The oldest end mirrors it: previous rests disabled
+        // and stepping stays, next answers again.
+        assert!(!search.can_step_previous());
+        assert!(search.can_step_next());
+        assert_eq!(search.step_previous(), Some(MessageId(1)));
+        assert_eq!(search.counter_label(Locale::En), "1/3");
         assert!(search.jump_to(MessageId(1)));
         assert!(!search.jump_to(MessageId(99)));
         // A query change drops stale matches at once.
