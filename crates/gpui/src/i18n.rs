@@ -4964,7 +4964,12 @@ mod tests {
         // updates group and project rows at six more
         // sites than the flat page they replace, over
         // the retired terms and unofficial note lookups.
-        assert_eq!(checked, 3074, "statically named lookup keys scanned");
+        // 3078 at batch 42: the shell lane root panel
+        // slice names the Account door in Privacy and
+        // the Storage door in Chats at four label sites
+        // the retired root rows named through the entry
+        // table instead.
+        assert_eq!(checked, 3078, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17284,7 +17289,12 @@ mod tests {
         // and the shell lane Help sub-pages name the
         // about fact and project key literal sites over
         // the retired terms and unofficial note sites.
-        assert_eq!(checked, 7365, "key-shaped literal sites scanned");
+        // 7363 at batch 42: the shell lane root panel
+        // slice retires the Account, Storage, Custom
+        // theme and App lock root entry key literals
+        // over the Profile entry and the Account and
+        // Storage door label sites landing.
+        assert_eq!(checked, 7363, "key-shaped literal sites scanned");
     }
 
     #[test]
