@@ -4940,12 +4940,17 @@ mod tests {
         // shell lane notification category pages retire
         // the master caption, the section labels and the
         // category captions as statically named lookups
-        // over the on and off state words. 3131 at batch
+        // over the on and off state words. 3049 at batch
         // 40: the media lane community admin member
         // lines and link pill name the you, group admin
         // and link keys at two more sites than the row
-        // they replace.
-        assert_eq!(checked, 3131, "statically named lookup keys scanned");
+        // they replace, and the shell lane chats slice
+        // retires the wallpaper, font size, backup and
+        // history rows and their pages as statically
+        // named lookups, the theme page keeps its radios
+        // alone, and the wallpaper row lands under
+        // custom theme.
+        assert_eq!(checked, 3049, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17246,13 +17251,16 @@ mod tests {
         // lane channel info creation label sites land,
         // and the shell lane retired master and section
         // label sites leave over the on and off sites.
-        // 7374 at batch 40: the conversation lane draft
+        // 7352 at batch 40: the conversation lane draft
         // persistence write names its temporary document
-        // file once more in live.rs, and the media lane
+        // file once more in live.rs, the media lane
         // community admin member lines and link pill
         // literal sites land over the row sites they
-        // replace.
-        assert_eq!(checked, 7374, "key-shaped literal sites scanned");
+        // replace, and the shell lane chats slice
+        // retires the wallpaper, font size, backup and
+        // history key literal sites over the anatomy
+        // test and the custom theme wallpaper row.
+        assert_eq!(checked, 7352, "key-shaped literal sites scanned");
     }
 
     #[test]

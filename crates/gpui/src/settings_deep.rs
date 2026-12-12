@@ -7,8 +7,9 @@
 //! family mirrors the native client: Account, Privacy (last seen
 //! and online, profile photo, About, status, read receipts,
 //! groups, calls, blocked contacts, locked chats, the default
-//! disappearing timer), Chats (theme, wallpaper, font size,
-//! backup, chat history), Notifications, Storage and data,
+//! disappearing timer), Chats (theme, chat doodle, spell
+//! check, replace text with emoji, enter to send, autoplay
+//! animated images), Notifications, Storage and data,
 //! Keyboard shortcuts, and Help and feedback. The whatNext
 //! family sits under its own root section label and touches no
 //! WhatsApp account state: Advanced (language, the renderer
@@ -16,12 +17,14 @@
 //! debug logging, media quality and cache size, each
 //! persisted under its egui key and applied at its shell
 //! seam), Custom theme (accent,
-//! gradient, the corner radius slider), and App lock setup. Wording, row order and
-//! option sets port the egui pages (`crates/app/src/settings/`)
-//! and their English locale strings; where the native client
-//! has a page the egui shell folded elsewhere (Account, Storage,
-//! wallpaper, font size, backup, history), the native page is
-//! sliced and the caller routes its rows to the real surface.
+//! gradient, the corner radius slider, the chat wallpaper),
+//! and App lock setup. Wording, row order and option sets
+//! port the egui pages (`crates/app/src/settings/`) and
+//! their English locale strings. Rows the egui shell ruled
+//! out stay out: no font size, backup or chat history page
+//! under Chats, and no keep-chats-archived switch (its home
+//! is the phone); the stored values still load and apply
+//! through the caller, exactly as in egui.
 //!
 //! Stateless, like `primitives` and `info_dock`: the caller
 //! entity owns [`SettingsDeepState`] plus the loaded account
@@ -43,10 +46,7 @@
 //! caller, and an unloaded value renders the native empty or
 //! pending line instead of a fabricated one. Row icons paint
 //! through the vector [`crate::icons`] facade (WDS and
-//! Material paths, never font glyphs); the one exception is
-//! the font-size row, whose native mark is a letter and whose
-//! Material counterpart is not in the bundled subset, so it
-//! keeps its letter. Light and dark paint through
+//! Material paths, never font glyphs). Light and dark paint through
 //! the one [`Theme`] token set; the custom-theme accent values
 //! port `AccentChoice::rgb` from core, green resolving to the
 //! scheme's own native accent untouched.
@@ -219,18 +219,14 @@ pub enum SettingsPage {
     LockedChats,
     /// Default disappearing-messages timer picker.
     DefaultTimer,
-    /// Chats list.
+    /// Chats list, the egui Chat settings panel.
     Chats,
-    /// Theme picker (system, light, dark) with preview.
+    /// Theme picker (light, dark, system default), the
+    /// egui theme chooser dialog as a drilled page.
     ThemePicker,
-    /// Chat wallpaper picker.
+    /// Chat wallpaper picker, drilled from Custom theme
+    /// where the egui shell keeps the wallpaper row.
     Wallpaper,
-    /// Font size picker with preview.
-    FontSize,
-    /// Chat backup page.
-    Backup,
-    /// Chat history page (archive, export, clear, delete).
-    ChatHistory,
     /// Notifications page.
     Notifications,
     /// One notification category drilled inside
@@ -266,12 +262,9 @@ impl SettingsPage {
             Self::BlockedContacts => "Blocked contacts",
             Self::LockedChats => "Locked chats",
             Self::DefaultTimer => "Default message timer",
-            Self::Chats => "Chats",
+            Self::Chats => "Chat",
             Self::ThemePicker => "Theme",
             Self::Wallpaper => "Chat wallpaper",
-            Self::FontSize => "Font size",
-            Self::Backup => "Chat backup",
-            Self::ChatHistory => "Chat history",
             Self::Notifications => "Notifications",
             Self::NotificationCategory(kind) => kind.title(),
             Self::Storage => "Storage and data",
@@ -296,12 +289,9 @@ impl SettingsPage {
             Self::BlockedContacts => "privacy.blocked",
             Self::LockedChats => "privacy.locked_chats",
             Self::DefaultTimer => "privacy.default_timer",
-            Self::Chats => "settings.chats",
+            Self::Chats => "chats_page.title",
             Self::ThemePicker => "appearance.theme",
             Self::Wallpaper => "chats_page.wallpaper",
-            Self::FontSize => "chats_page.font_size",
-            Self::Backup => "chats_page.backup",
-            Self::ChatHistory => "chats_page.history",
             Self::Notifications => "settings.notifications",
             Self::NotificationCategory(kind) => kind.title_key(),
             Self::Storage => "settings.storage_data",
@@ -316,8 +306,9 @@ impl SettingsPage {
 
     /// Where the header back arrow leads; `None` at the root,
     /// whose header carries no back control. Audience, blocked,
-    /// locked and timer pages drill inside Privacy, and the
-    /// Chats sub-pages drill inside Chats, the native steps.
+    /// locked and timer pages drill inside Privacy, the theme
+    /// picker drills inside Chats, and the wallpaper picker
+    /// drills inside Custom theme, the egui steps.
     #[must_use]
     pub const fn parent(self) -> Option<Self> {
         match self {
@@ -327,11 +318,8 @@ impl SettingsPage {
             | Self::BlockedContacts
             | Self::LockedChats
             | Self::DefaultTimer => Some(Self::Privacy),
-            Self::ThemePicker
-            | Self::Wallpaper
-            | Self::FontSize
-            | Self::Backup
-            | Self::ChatHistory => Some(Self::Chats),
+            Self::ThemePicker => Some(Self::Chats),
+            Self::Wallpaper => Some(Self::CustomTheme),
             Self::ManageStorage => Some(Self::Storage),
             Self::NotificationCategory(_) => Some(Self::Notifications),
             _ => Some(Self::Root),
@@ -819,8 +807,8 @@ pub enum ThemeChoice {
 }
 
 impl ThemeChoice {
-    /// All choices in native picker order.
-    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+    /// All choices in the egui dialog order.
+    pub const ALL: [Self; 3] = [Self::Light, Self::Dark, Self::System];
 
     /// Picker label.
     #[must_use]
@@ -3051,9 +3039,6 @@ pub fn render<T: 'static>(
         SettingsPage::Chats => chats_body(props, cx, on_action).into_any_element(),
         SettingsPage::ThemePicker => theme_body(props, cx, on_action).into_any_element(),
         SettingsPage::Wallpaper => wallpaper_body(props, cx, on_action).into_any_element(),
-        SettingsPage::FontSize => font_size_body(props, cx, on_action).into_any_element(),
-        SettingsPage::Backup => backup_body(props, cx, on_action).into_any_element(),
-        SettingsPage::ChatHistory => history_body(props, cx, on_action).into_any_element(),
         SettingsPage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
         SettingsPage::NotificationCategory(kind) => {
             notification_category_body(props, kind, cx, on_action).into_any_element()
@@ -3245,8 +3230,8 @@ const ROOT_WHATSAPP: &[RootEntry] = &[
         icon: Icon::ChatLines,
         title_key: "settings.chats",
         title: "Chats",
-        subtitle_key: "settings.panel_chats_sub_wallpaper",
-        subtitle: "Theme, wallpaper, chat settings",
+        subtitle_key: "settings.panel_chats_sub",
+        subtitle: "Theme, chat settings",
     },
     RootEntry {
         page: SettingsPage::Notifications,
@@ -5377,6 +5362,15 @@ fn chats_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Div {
+    // The egui Chat settings panel whole: Display holds
+    // the theme row and the chat doodle switch, Chat
+    // settings holds spell check (with the personal
+    // dictionary under it while it is on), replace text
+    // with emoji, enter to send and autoplay animated
+    // images, in that order. No wallpaper, font size,
+    // backup or chat history row stands here; the egui
+    // shell ruled those out of this panel, and the
+    // wallpaper lives under Custom theme.
     let theme = props.theme;
     let state = props.state;
     div().flex().flex_col().children(vec![
@@ -5386,30 +5380,10 @@ fn chats_body<T: 'static>(
             props,
             "settings-chats-theme",
             Icon::Contrast,
-            label("appearance.theme", "Theme", props.locale),
+            label("chats.theme", "Theme", props.locale),
             label(state.theme_choice.label_key(), state.theme_choice.label(), props.locale)
                 .to_string(),
             SettingsAction::OpenPage(SettingsPage::ThemePicker),
-            cx,
-            on_action,
-        ),
-        nav_row(
-            props,
-            "settings-chats-wallpaper",
-            Icon::Image,
-            label("chats_page.wallpaper", "Chat wallpaper", props.locale),
-            label(state.wallpaper.label_key(), state.wallpaper.label(), props.locale).to_string(),
-            SettingsAction::OpenPage(SettingsPage::Wallpaper),
-            cx,
-            on_action,
-        ),
-        nav_row(
-            props,
-            "settings-chats-font-size",
-            "A",
-            label("chats_page.font_size", "Font size", props.locale),
-            label(state.font_size.label_key(), state.font_size.label(), props.locale).to_string(),
-            SettingsAction::OpenPage(SettingsPage::FontSize),
             cx,
             on_action,
         ),
@@ -5430,17 +5404,14 @@ fn chats_body<T: 'static>(
             .into_any_element(),
         switch_row(
             props,
-            "settings-chats-enter",
-            label("chats_page.enter_sends", "Enter to send", props.locale),
-            label(
-                "chats_page.enter_sends_caption",
-                "The Enter key will send your message",
-                props.locale,
-            ),
-            SettingToggle::EnterToSend,
+            "settings-chats-spell",
+            label("chats_page.spell_check", "Spell check", props.locale),
+            label("chats_page.spell_check_caption", "Check spelling as you type", props.locale),
+            SettingToggle::SpellCheck,
             cx,
             on_action,
         ),
+        spell_personal_editor(props, cx, on_action),
         switch_row(
             props,
             "settings-chats-emoticons",
@@ -5456,6 +5427,19 @@ fn chats_body<T: 'static>(
         ),
         switch_row(
             props,
+            "settings-chats-enter",
+            label("chats_page.enter_sends", "Enter to send", props.locale),
+            label(
+                "chats_page.enter_sends_caption",
+                "The Enter key will send your message",
+                props.locale,
+            ),
+            SettingToggle::EnterToSend,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
             "settings-chats-autoplay",
             label("chats_page.animated_autoplay", "Autoplay animated images", props.locale),
             label(
@@ -5464,43 +5448,6 @@ fn chats_body<T: 'static>(
                 props.locale,
             ),
             SettingToggle::AnimatedAutoplay,
-            cx,
-            on_action,
-        ),
-        switch_row(
-            props,
-            "settings-chats-spell",
-            label("chats_page.spell_check", "Spell check", props.locale),
-            label("chats_page.spell_check_caption", "Check spelling as you type", props.locale),
-            SettingToggle::SpellCheck,
-            cx,
-            on_action,
-        ),
-        spell_personal_editor(props, cx, on_action),
-        section_label(
-            theme,
-            label("chats_page.backup_history", "Backup and history", props.locale),
-        )
-        .into_any_element(),
-        nav_row(
-            props,
-            "settings-chats-backup",
-            Icon::Update,
-            label("chats_page.backup", "Chat backup", props.locale),
-            label(state.backup_frequency.label_key(), state.backup_frequency.label(), props.locale)
-                .to_string(),
-            SettingsAction::OpenPage(SettingsPage::Backup),
-            cx,
-            on_action,
-        ),
-        nav_row(
-            props,
-            "settings-chats-history",
-            Icon::Archive,
-            label("chats_page.history", "Chat history", props.locale),
-            label("chats_page.history_caption", "Archive, export or delete chats", props.locale)
-                .to_string(),
-            SettingsAction::OpenPage(SettingsPage::ChatHistory),
             cx,
             on_action,
         ),
@@ -5599,8 +5546,8 @@ fn spell_personal_editor<T: 'static>(
         .into_any_element()
 }
 
-/// Two-bubble preview on a ground, shared by the theme,
-/// wallpaper, font size and custom theme pages. The accent
+/// Two-bubble preview on a ground, shared by the wallpaper
+/// and custom theme pages. The accent
 /// paints the outgoing bubble's check and the send disc, so a
 /// custom accent previews where it will actually sit.
 fn chat_preview(
@@ -5657,12 +5604,11 @@ fn theme_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Div {
-    let theme = props.theme;
-    let mut children: Vec<AnyElement> = vec![
-        chat_preview(theme, theme.colors.bg_chat, theme.colors.accent, 14.0, props.locale)
-            .into_any_element(),
-        section_label(theme, label("appearance.theme", "Theme", props.locale)).into_any_element(),
-    ];
+    // The egui theme chooser set whole: Light, Dark and
+    // System default radios under the Theme header, no
+    // preview, wallpaper row or custom colors note. The
+    // wallpaper stands under Custom theme, its egui home.
+    let mut children: Vec<AnyElement> = Vec::new();
     for (index, choice) in ThemeChoice::ALL.iter().enumerate() {
         let choice = *choice;
         children.push(radio_row(
@@ -5676,25 +5622,6 @@ fn theme_body<T: 'static>(
             on_action,
         ));
     }
-    children.push(divider(theme).into_any_element());
-    children.push(nav_row(
-        props,
-        "settings-theme-wallpaper",
-        Icon::Image,
-        label("chats_page.wallpaper", "Chat wallpaper", props.locale),
-        label(props.state.wallpaper.label_key(), props.state.wallpaper.label(), props.locale)
-            .to_string(),
-        SettingsAction::OpenPage(SettingsPage::Wallpaper),
-        cx,
-        on_action,
-    ));
-    children.push(
-        prose(
-            theme,
-            label("appearance.custom_colors_note", "Custom colors live in Custom theme under the whatNext section of the settings panel, separate from the native theme.", props.locale),
-        )
-        .into_any_element(),
-    );
     div().flex().flex_col().children(children)
 }
 
@@ -5857,138 +5784,6 @@ fn wallpaper_body<T: 'static>(
         on_action,
     ));
     div().flex().flex_col().children(children)
-}
-
-fn font_size_body<T: 'static>(
-    props: &SettingsDeepProps<'_>,
-    cx: &mut Context<T>,
-    on_action: SettingsHandler<T>,
-) -> Div {
-    let theme = props.theme;
-    let mut children: Vec<AnyElement> = vec![chat_preview(
-        theme,
-        theme.colors.bg_chat,
-        theme.colors.accent,
-        props.state.font_size.points(),
-        props.locale,
-    )
-    .into_any_element()];
-    for (index, choice) in FontSizeChoice::ALL.iter().enumerate() {
-        let choice = *choice;
-        children.push(radio_row(
-            props,
-            ("settings-font-size", index),
-            label(choice.label_key(), choice.label(), props.locale),
-            String::new(),
-            props.state.font_size == choice,
-            SettingsAction::SetFontSize(choice),
-            cx,
-            on_action,
-        ));
-    }
-    div().flex().flex_col().children(children)
-}
-
-fn backup_body<T: 'static>(
-    props: &SettingsDeepProps<'_>,
-    cx: &mut Context<T>,
-    on_action: SettingsHandler<T>,
-) -> Div {
-    let theme = props.theme;
-    let last = props
-        .last_backup
-        .map(|line| {
-            label("chats_page.last_backup", "Last backup: {line}", props.locale)
-                .replace("{line}", line)
-        })
-        .unwrap_or_else(|| {
-            label("chats_page.no_backup", "No backup yet", props.locale).to_string()
-        });
-    let children: Vec<AnyElement> = vec![
-        prose(
-            theme,
-            label("chats_page.backup_note", "Back up your chats so you can restore them on a new device. Media included in a backup counts against your storage.", props.locale),
-        )
-        .into_any_element(),
-        prose(
-            theme,
-            label("chats_page.backup_unavailable", "whatNext cannot create or restore chat backups yet. Your chats stay in the encrypted archive on this device.", props.locale),
-        )
-        .into_any_element(),
-        nav_row(
-            props,
-            "settings-backup-now",
-            Icon::Update,
-            label("chats_page.backup_now", "Back up now", props.locale),
-            last,
-            SettingsAction::BackUpNow,
-            cx,
-            on_action,
-        ),
-    ];
-    div().flex().flex_col().children(children)
-}
-
-fn history_body<T: 'static>(
-    props: &SettingsDeepProps<'_>,
-    cx: &mut Context<T>,
-    on_action: SettingsHandler<T>,
-) -> Div {
-    let theme = props.theme;
-    div().flex().flex_col().children(vec![
-        prose(
-            theme,
-            label("chats_page.export_unavailable", "Exporting a chat is not available in whatNext yet. Archive, clear and delete below act on every chat at once.", props.locale),
-        )
-        .into_any_element(),
-        switch_row(
-            props,
-            "settings-history-keep-archived",
-            label("chats_page.keep_archived", "Keep chats archived", props.locale),
-            label("chats_page.keep_archived_caption", "Archived chats stay archived when new messages arrive", props.locale),
-            SettingToggle::KeepChatsArchived,
-            cx,
-            on_action,
-        ),
-        divider(theme).into_any_element(),
-        nav_row(
-            props,
-            "settings-history-archive-all",
-            Icon::Archive,
-            label("chats_page.archive_all", "Archive all chats", props.locale),
-            String::new(),
-            SettingsAction::ArchiveAllChats,
-            cx,
-            on_action,
-        ),
-        nav_row(
-            props,
-            "settings-history-export",
-            Icon::Share,
-            label("chats_page.export_chat", "Export chat", props.locale),
-            label("chats_page.export_chat_caption", "Send a copy of a chat history", props.locale).to_string(),
-            SettingsAction::ExportChat,
-            cx,
-            on_action,
-        ),
-        divider(theme).into_any_element(),
-        danger_row(
-            props,
-            "settings-history-clear-all",
-            label("chats_page.clear_all", "Clear all chats", props.locale),
-            SettingsAction::ClearAllChats,
-            cx,
-            on_action,
-        ),
-        danger_row(
-            props,
-            "settings-history-delete-all",
-            label("chats_page.delete_all", "Delete all chats", props.locale),
-            SettingsAction::DeleteAllChats,
-            cx,
-            on_action,
-        ),
-    ])
 }
 
 // ----------------------------------------------------------------
@@ -7131,6 +6926,18 @@ fn custom_theme_body<T: 'static>(
             .into_any_element(),
     );
     children.push(divider(theme).into_any_element());
+    // The wallpaper row stands here, the egui custom
+    // theme home, never under the native Chat panel.
+    children.push(nav_row(
+        props,
+        "settings-custom-wallpaper",
+        Icon::Image,
+        label("custom_theme.wallpaper", "Wallpaper", props.locale),
+        label(state.wallpaper.label_key(), state.wallpaper.label(), props.locale).to_string(),
+        SettingsAction::OpenPage(SettingsPage::Wallpaper),
+        cx,
+        on_action,
+    ));
     children.push(nav_row(
         props,
         "settings-custom-reset",
@@ -8211,7 +8018,7 @@ mod tests {
             SettingsPage::PrivacyAudience(AudienceKind::Status).parent(),
             Some(SettingsPage::Privacy)
         );
-        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::Chats));
+        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
         assert_eq!(SettingsPage::Account.parent(), Some(SettingsPage::Root));
         for page in [SettingsPage::Advanced, SettingsPage::CustomTheme, SettingsPage::AppLockSetup]
         {
@@ -8524,6 +8331,51 @@ mod tests {
     }
 
     #[test]
+    fn chats_page_matches_the_egui_anatomy() {
+        // The egui Chat panel whole: header reads Chat,
+        // Display holds theme then doodle, Chat settings
+        // holds spell, replace, enter, autoplay in that
+        // order, and no wallpaper, font size, backup or
+        // history row stands on the page. The theme set
+        // is the egui dialog order, and the wallpaper
+        // drills from Custom theme, its egui home.
+        assert_eq!(SettingsPage::Chats.title(), "Chat");
+        assert_eq!(SettingsPage::Chats.title_key(), "chats_page.title");
+        assert_eq!(ThemeChoice::ALL, [ThemeChoice::Light, ThemeChoice::Dark, ThemeChoice::System]);
+        assert_eq!(SettingsPage::ThemePicker.parent(), Some(SettingsPage::Chats));
+        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn chats_body").expect("chats body");
+        let end = start + src[start..].find("fn spell_personal_editor").expect("spell editor");
+        let body = &src[start..end];
+        let order = [
+            "settings-chats-theme",
+            "settings-chats-doodle",
+            "settings-chats-spell",
+            "settings-chats-emoticons",
+            "settings-chats-enter",
+            "settings-chats-autoplay",
+        ];
+        let positions: Vec<usize> =
+            order.iter().map(|id| body.find(id).expect("row stands")).collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui row order");
+        for gone in [
+            concat!("settings-chats-", "wallpaper"),
+            concat!("settings-chats-", "font-size"),
+            concat!("settings-chats-", "backup"),
+            concat!("settings-chats-", "history"),
+            concat!("chats_page.", "keep_archived"),
+        ] {
+            assert!(!body.contains(gone), "{gone} stays off the Chat panel");
+        }
+        // The root subtitle is the egui panel line, and
+        // wallpaper no longer matches the Chats root row.
+        let chats_root = &ROOT_WHATSAPP[2];
+        assert_eq!(chats_root.subtitle, "Theme, chat settings");
+        assert!(!root_entry_matches(chats_root, "chats wallpaper", Locale::En));
+    }
+
+    #[test]
     fn notifications_page_matches_the_egui_anatomy() {
         // The egui page whole: four category rows in
         // Messages, Groups, Status, Calls order drilling
@@ -8642,9 +8494,6 @@ mod tests {
             SettingsPage::Chats,
             SettingsPage::ThemePicker,
             SettingsPage::Wallpaper,
-            SettingsPage::FontSize,
-            SettingsPage::Backup,
-            SettingsPage::ChatHistory,
             SettingsPage::Notifications,
             SettingsPage::Storage,
             SettingsPage::ManageStorage,
@@ -8719,11 +8568,12 @@ mod tests {
                 indonesian,
                 "{key} resolved away from its indonesian string"
             );
-            // One cognate stands identical in both
+            // Two cognates stand identical in both
             // catalogs by native wording, not by fallback:
-            // the privacy Status row. Everything else must
-            // differ from the English it replaces.
-            if key != "privacy.status_row" {
+            // the privacy Status row and the Chat panel
+            // header. Everything else must differ from
+            // the English it replaces.
+            if key != "privacy.status_row" && key != "chats_page.title" {
                 assert_ne!(
                     indonesian, fallback,
                     "{key} indonesian value is the english fallback standing"

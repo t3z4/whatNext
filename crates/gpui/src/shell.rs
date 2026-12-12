@@ -38008,7 +38008,7 @@ mod tests {
         // the door page itself exits through the door.
         state.page = SettingsPage::Wallpaper;
         assert!(state.apply(SettingsAction::Back));
-        assert_eq!(state.page, SettingsPage::Chats);
+        assert_eq!(state.page, SettingsPage::CustomTheme);
         assert_eq!(settings_back_landing(Destination::Surface(Surface::Theme), state.page), None);
     }
 
