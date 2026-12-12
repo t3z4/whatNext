@@ -4434,10 +4434,8 @@ mod tests {
         assert!(!state.apply(&SearchAction::OpenChat(ChatId(1))), "caller opens");
         assert_eq!(state.recent, vec!["studio".to_owned()]);
         state.global_query = "rail".to_owned();
-        assert!(!state.apply(&SearchAction::OpenMessage {
-            chat_id: ChatId(1),
-            message_id: MessageId(2),
-        }));
+        assert!(!state
+            .apply(&SearchAction::OpenMessage { chat_id: ChatId(1), message_id: MessageId(2) }));
         assert_eq!(state.recent[0], "rail");
         // A destination page opening a chat is not a
         // global search and remembers nothing.
