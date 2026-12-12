@@ -10872,3 +10872,57 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 35 media lane (branch `feat/gpui-media35` over
+  batch 34 `98d2ff8`). A status save now dedupes and
+  settles by status: a save answered at the broadcast
+  address routes to `StatusMediaSaved` /
+  `StatusMediaDownloadFailed` named by status, the
+  broadcast routing every other status answer takes,
+  instead of minting a chat message id no mark could
+  retire on, and the shell keeps the message
+  downloads set's counterpart for statuses, armed
+  only after dispatch and retired only on that
+  status's own settlement. The camera dialog closes
+  on a scrim click beside Cancel and Escape, the egui
+  backdrop rule; its door, preview, take gating and
+  staging audited against egui with no further gap.
+  The document bubble is the egui card whole: the
+  embedded preview banner over the file row, the
+  honest size and page sub-line with the view-once
+  state, and the received file's download chip
+  through the one deduped save funnel, dim while its
+  save stands in flight; the model carries the wire
+  size and page count, and a sent document or audio
+  echo states its file name and size with the caption
+  as its body instead of the file name twice. A
+  received voice note parks the same download chip
+  where the speed pill stands during a session. The
+  voice waveform resamples the whole wire waveform
+  into the painted bars on the wire 0..=255 scale
+  with the egui floor, where it painted the first
+  bars alone on a 0..=100 reading that clamped most
+  of a received note tall; a recorded echo's bytes
+  now stand on the same wire scale. Playback speed
+  audited against egui with no gap: the pill cycles
+  1x, 1.5x, 2x per message, the shortcuts clamp, and
+  a standing session takes the rate at once. One new
+  test locks the document sub-line; the i18n pins
+  move to 2884 checked and 6907 dotted for the card,
+  chip and settlement sites. Gate on the lane box
+  (folk-media35, accurate-mouse-16181, rust large
+  aarch64, https clone of `gpui` reset to the batch
+  34 base plus the lane patch, working tree identical
+  local and box by per-file hash-object before this
+  entry, system link libraries installed on the box,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 916 gpui-app tests
+  passed in the default configuration and 951 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). Still UNVERIFIED: native-reference pixel
+  pairs for the document card, chips and waveform,
+  GPU window paint and frame time, the status save
+  dedupe and document and voice chips against a live
+  linked account, the camera scrim and dialog against
+  a real device, live QR pairing, Windows and macOS.
