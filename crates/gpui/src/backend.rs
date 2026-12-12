@@ -59,7 +59,7 @@
 //! | [`Label`] | `LiveLabel` plus chat and message associations and the wire classification (`LabelEdited`, `ChatLabelChanged`, `MessageLabelChanged`) |
 //! | contact lookup | wire `LookupContact` / `LookupUsername`, answered by port events |
 //! | business profile / catalog / orders | wire `FetchOwnBusinessProfile`, `UpdateOwnBusinessProfile`, `FetchBusinessProfile`, `FetchBusinessCategories`, `FetchCatalog`, `FetchCollections`, `FetchProductImage`, `FetchOrderDetails`, settled by their Fetched/Failed answers |
-//! | [`QuickReply`] | `LiveQuickReply` app-state sync (`QuickReplyEdited`), optimistic save with rollback, delete on ack |
+//! | [`QuickReply`] | `LiveQuickReply` app-state sync (`QuickReplyEdited`), optimistic save with rollback, delete on ack, archive seed and sync write-through |
 //! | verified name | wire `FetchVerifiedName`, answered by `VerifiedNameResult` |
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |

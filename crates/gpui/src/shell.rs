@@ -256,6 +256,73 @@ fn chat_photo_source(chat: &crate::model::Chat) -> Option<ImageSource> {
     chat.photo.as_deref().and_then(crate::avatar::photo_source)
 }
 
+/// Whether the new-list door opens the Lists intro
+/// first: while no custom list exists, the egui rule.
+/// Built-in kinds and predefined business labels never
+/// count as a list the user made.
+fn lists_intro_first(labels: &[crate::model::Label]) -> bool {
+    !labels.iter().any(|label| label.is_custom_list())
+}
+
+/// The lists member picker roster rows over `chats`,
+/// the egui `lists_create_roster`: people and groups in
+/// roster order, archived and locked chats excluded
+/// (the picker paints titles with no folder check),
+/// channels never list members.
+fn lists_roster_rows(chats: &[crate::model::Chat]) -> Vec<business::ListsRosterRow> {
+    chats
+        .iter()
+        .filter(|chat| {
+            !chat.archived
+                && !chat.locked
+                && matches!(chat.kind, ChatKind::Direct | ChatKind::Group)
+        })
+        .map(|chat| business::ListsRosterRow {
+            chat_id: chat.id,
+            name: chat.name.clone(),
+            group: chat.is_group(),
+            avatar_seed: chat.avatar_seed,
+            photo: chat_photo_source(chat),
+        })
+        .collect()
+}
+
+/// Creates the list the draft names through the port
+/// save path (color 5, stamped a custom list) and tags
+/// the picked chats through the same toggle the label
+/// picker uses, the egui `submit_lists_create` core.
+/// `Ok(None)` is the blank-name no-op, `Ok(Some(id))`
+/// the created list, and a refusal answers its words
+/// in `locale` (the name-in-use line through the
+/// catalog, any other refusal as the backend stated
+/// it) so the page can keep them in place.
+fn submit_lists_create_to(
+    backend: &mut dyn BackendPort,
+    draft: &business::ListsCreateDraft,
+    locale: Locale,
+) -> Result<Option<String>, String> {
+    let name = draft.name.trim();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    match backend.create_list(name) {
+        Ok(id) => {
+            for chat_id in &draft.picked {
+                let _ = backend.set_chat_label(&id, *chat_id, true);
+            }
+            Ok(Some(id))
+        }
+        Err(error) => {
+            let message = error.to_string();
+            Err(if message.contains("in use") {
+                business::label_error_text("labels.name_in_use", locale).to_owned()
+            } else {
+                message
+            })
+        }
+    }
+}
+
 /// The Lists intro illustration: the egui shell's
 /// contact-filters pictogram asset at its display size
 /// (240 by 120), through the avatar facade's sniffing.
@@ -8653,10 +8720,10 @@ impl Shell {
                     // lists present it goes straight to
                     // the create page.
                     None => {
-                        if self.backend.labels().iter().any(|label| label.is_custom_list()) {
-                            self.open_lists_create(cx);
-                        } else {
+                        if lists_intro_first(&self.backend.labels()) {
                             self.open_dialog(DialogKind::ListsIntro, cx);
+                        } else {
+                            self.open_lists_create(cx);
                         }
                     }
                 }
@@ -8808,28 +8875,17 @@ impl Shell {
     /// keeps the page open with its words in place.
     fn submit_lists_create(&mut self, cx: &mut Context<Self>) {
         let draft = self.business_state.lists_create.clone();
-        let name = draft.name.trim().to_owned();
-        if name.is_empty() {
-            return;
-        }
-        match self.backend.create_list(&name) {
-            Ok(id) => {
-                for chat_id in &draft.picked {
-                    let _ = self.backend.set_chat_label(&id, *chat_id, true);
-                }
+        match submit_lists_create_to(self.backend.as_mut(), &draft, self.locale) {
+            Ok(None) => return,
+            Ok(Some(_)) => {
                 self.business_state.lists_create = business::ListsCreateDraft::default();
                 self.business_state.save_failed = None;
                 self.lists_emoji_open = false;
                 self.drain_backend_events();
                 self.go(Destination::Chats, cx);
             }
-            Err(error) => {
-                let message = error.to_string();
-                self.business_state.save_failed = Some(if message.contains("in use") {
-                    business::label_error_text("labels.name_in_use", self.locale).to_owned()
-                } else {
-                    message
-                });
+            Err(message) => {
+                self.business_state.save_failed = Some(message);
             }
         }
         cx.notify();
@@ -13080,7 +13136,8 @@ impl Shell {
             BusinessAction::SaveQuickReply => {
                 let draft = self.business_state.quick_reply_draft.clone();
                 if let Some(error) = draft.validation_error() {
-                    self.business_state.save_failed = Some(error.to_owned());
+                    self.business_state.save_failed =
+                        Some(business::validation_error_text(error, self.locale).to_owned());
                     cx.notify();
                     return;
                 }
@@ -15304,22 +15361,7 @@ impl Shell {
     /// (the picker paints titles with no folder check),
     /// channels never list members.
     fn lists_roster(&self) -> Vec<business::ListsRosterRow> {
-        self.model()
-            .chats()
-            .iter()
-            .filter(|chat| {
-                !chat.archived
-                    && !chat.locked
-                    && matches!(chat.kind, ChatKind::Direct | ChatKind::Group)
-            })
-            .map(|chat| business::ListsRosterRow {
-                chat_id: chat.id,
-                name: chat.name.clone(),
-                group: chat.is_group(),
-                avatar_seed: chat.avatar_seed,
-                photo: chat_photo_source(chat),
-            })
-            .collect()
+        lists_roster_rows(self.model().chats())
     }
 
     fn label_props(&self) -> Vec<business::Label> {
@@ -30186,6 +30228,82 @@ fn shortcut_label(action: ShortcutAction, locale: Locale) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The lists door, roster and submit core the shell
+    /// runs, exercised without a window: the intro
+    /// stands until a custom list exists, the picker
+    /// roster drops archived, locked and channel chats,
+    /// and a submit creates, stamps and tags through
+    /// the port while a blank name and a taken name
+    /// answer honestly.
+    #[test]
+    fn lists_door_roster_and_submit_core() {
+        let label = |predefined_id, list_type| crate::model::Label {
+            id: "l".to_owned(),
+            name: "List".to_owned(),
+            color: 5,
+            chat_ids: Vec::new(),
+            message_ids: Vec::new(),
+            predefined_id,
+            list_type,
+        };
+        assert!(lists_intro_first(&[]), "no lists, the intro first");
+        assert!(
+            lists_intro_first(&[label(Some(1), Some(4)), label(None, Some(1))]),
+            "predefined and built-in kinds are no custom list"
+        );
+        assert!(!lists_intro_first(&[label(None, Some(5))]), "a custom list skips the intro");
+        assert!(!lists_intro_first(&[label(None, None)]), "a legacy list skips it too");
+
+        let model = DemoModel::demo();
+        let mut chats = model.chats().to_vec();
+        let roster = lists_roster_rows(&chats);
+        assert!(
+            roster.iter().all(|row| chats.iter().find(|chat| chat.id == row.chat_id).is_some_and(
+                |chat| !chat.archived
+                    && !chat.locked
+                    && matches!(chat.kind, ChatKind::Direct | ChatKind::Group)
+            )),
+            "only people and groups stand in the picker"
+        );
+        assert!(roster.len() < chats.len(), "the demo archived chat never reaches the picker");
+        // Locking and channel-kind rows leave too, order
+        // otherwise standing.
+        let first = roster[0].chat_id;
+        for chat in &mut chats {
+            if chat.id == first {
+                chat.locked = true;
+            }
+        }
+        let roster = lists_roster_rows(&chats);
+        assert!(roster.iter().all(|row| row.chat_id != first), "a locked chat leaves");
+
+        let mut backend = DemoBackend::demo();
+        let blank = business::ListsCreateDraft { name: "  ".to_owned(), ..Default::default() };
+        assert_eq!(submit_lists_create_to(&mut backend, &blank, Locale::En), Ok(None));
+        let draft = business::ListsCreateDraft {
+            name: " Kampus ".to_owned(),
+            picked: vec![ChatId(1), ChatId(2)],
+            ..Default::default()
+        };
+        let id = submit_lists_create_to(&mut backend, &draft, Locale::En)
+            .expect("create")
+            .expect("an id");
+        let created = backend.labels().into_iter().find(|label| label.id == id).expect("standing");
+        assert_eq!(created.name, "Kampus", "the name trims");
+        assert_eq!(created.color, 5);
+        assert!(created.is_custom_list(), "the created list stamps its kind");
+        assert_eq!(created.chat_ids, vec![ChatId(1), ChatId(2)], "the picks tag");
+        assert!(!lists_intro_first(&backend.labels()), "the door now skips the intro");
+        // A taken name refuses in the shell locale and
+        // creates nothing.
+        let before = backend.labels().len();
+        assert_eq!(
+            submit_lists_create_to(&mut backend, &draft, Locale::Id),
+            Err("Nama ini sudah dipakai. Pilih nama lain.".to_owned())
+        );
+        assert_eq!(backend.labels().len(), before);
+    }
 
     #[test]
     fn staged_send_size_policy_matches_the_egui_cap() {

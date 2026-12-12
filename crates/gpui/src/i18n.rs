@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1720 keys) and the module tables in
+//! this central catalog (1816 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (237
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 475 keys only
+//! keys resolves in both locales, plus 571 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -44,7 +44,11 @@
 //! states already painted, now in one place. The media
 //! picker, gallery and viewer sheets, the shell toasts,
 //! menus, confirms and focus labels, and the composer
-//! accessibility words joined the same way in batch 30:
+//! accessibility words joined the same way in batch 30;
+//! the business pages the egui shell never sliced (tools,
+//! cart, orders, away and greeting, quick replies,
+//! payments, the catalog editor) joined in batch 36 the
+//! same way, their English the standing paint:
 //! where an egui key already carried the line the paint
 //! resolves through it, and the rest are GPUI-only keys
 //! whose English is the standing paint and whose
@@ -529,6 +533,7 @@ pub const EN: &[(&str, &str)] = &[
     ("bug_center.state_reported", "Reported"),
     ("bug_center.state_seen", "Seen"),
     ("bug_center.summary", "{total} issues · {new} new · {critical} critical"),
+    ("business.accept_order", "Accept order"),
     ("business.add", "Add"),
     ("business.add_hours", "Add opening hours"),
     ("business.add_website", "Add another website"),
@@ -537,19 +542,54 @@ pub const EN: &[(&str, &str)] = &[
     ("business.appointment_only", "Appointment only"),
     ("business.appointments_only", "Appointments only"),
     ("business.automatic_messages_unavailable", "Automatic messages are not available on linked devices yet"),
+    ("business.away_caption", "Reply automatically when you're away"),
+    ("business.away_send", "Send away message"),
+    ("business.away_send_caption", "Automatically reply when you're away"),
+    ("business.away_title", "Away message"),
     ("business.business_name", "Business name"),
     ("business.cart_add_failed", "This item cannot be added to the cart"),
+    ("business.cart_empty", "Your cart is empty"),
+    ("business.cart_empty_caption", "Items you add from the catalog will show here."),
+    ("business.cart_note", "Note"),
+    ("business.cart_note_hint", "Add a note"),
+    ("business.cart_place_order", "Place order"),
+    ("business.cart_sent_as_message", "Your order will be sent to the business as a message."),
+    ("business.cart_title", "Cart"),
+    ("business.catalog_add_caption", "Add items to showcase your products and services."),
+    ("business.catalog_add_item", "Add new item"),
+    ("business.catalog_edit_item", "Edit item"),
     ("business.catalog_edit_unavailable", "Editing the catalog is not available on linked devices yet"),
     ("business.catalog_empty", "This business shows no catalog items."),
+    ("business.catalog_empty_title", "No catalog items"),
     ("business.catalog_failed", "The catalog could not be loaded."),
+    ("business.catalog_hidden", "Hidden"),
+    ("business.catalog_hidden_customers", "Hidden from customers"),
+    ("business.catalog_hide_item", "Hide item"),
+    ("business.catalog_hide_item_caption", "Hidden items don't show in your catalog"),
+    ("business.catalog_item_code", "Item code"),
+    ("business.catalog_item_code_optional", "Item code (optional)"),
+    ("business.catalog_item_delete", "Delete item"),
+    ("business.catalog_item_description_optional", "Description (optional)"),
+    ("business.catalog_item_link_optional", "Link (optional)"),
+    ("business.catalog_item_name", "Item name"),
+    ("business.catalog_item_price", "Price"),
+    ("business.catalog_item_unavailable", "Item unavailable"),
+    ("business.catalog_item_unavailable_caption", "This catalog item is no longer available."),
+    ("business.catalog_message_business", "Message business"),
+    ("business.catalog_no_match", "No catalog items match your search."),
     ("business.catalog_page_failed", "More catalog items could not be loaded."),
+    ("business.catalog_search", "Search catalog"),
     ("business.catalog_title", "Catalog"),
     ("business.categories", "Categories"),
     ("business.categories_empty", "No more categories to add."),
+    ("business.check_connection", "Check your connection and try again."),
     ("business.closed", "Closed"),
     ("business.closed_now", "Closed"),
     ("business.collections_failed", "Collections could not be loaded."),
     ("business.contact_title", "Contact information"),
+    ("business.contacts_many", "{count} contacts"),
+    ("business.contacts_none", "No contacts selected"),
+    ("business.contacts_one", "1 contact"),
     ("business.day_fri", "Friday"),
     ("business.day_mon", "Monday"),
     ("business.day_sat", "Saturday"),
@@ -560,10 +600,24 @@ pub const EN: &[(&str, &str)] = &[
     ("business.day_wed", "Wednesday"),
     ("business.description", "Description"),
     ("business.email", "Email"),
+    ("business.greeting_caption", "Welcome new customers automatically"),
+    ("business.greeting_send", "Send greeting message"),
+    ("business.greeting_send_caption", "Automatically greet customers when they first message you"),
+    ("business.greeting_title", "Greeting message"),
     ("business.hours", "Opening hours"),
+    ("business.hours_closes", "Closes"),
+    ("business.hours_note_optional", "Add a note (optional)"),
+    ("business.hours_open_days_many", "Open {count} days a week"),
+    ("business.hours_open_days_one", "Open 1 day a week"),
+    ("business.hours_opens", "Opens"),
+    ("business.hours_times_hint", "Enter times as HH:MM, for example 09:00 and 17:00."),
+    ("business.item_name_required", "Enter an item name."),
+    ("business.item_price_required", "Enter a price."),
     ("business.labels_subtitle", "Organize chats and customers"),
     ("business.links_title", "Links"),
     ("business.load_more", "Load more"),
+    ("business.message_label", "Message"),
+    ("business.message_placeholder", "Enter your message"),
     ("business.open_24h", "Open 24 hours"),
     ("business.open_24h_short", "Open 24 hours"),
     ("business.open_now", "Open now"),
@@ -578,7 +632,15 @@ pub const EN: &[(&str, &str)] = &[
     ("business.order_status_inquiry", "Inquiry"),
     ("business.order_subtotal", "Subtotal"),
     ("business.order_total", "Total"),
+    ("business.order_unavailable", "Order unavailable"),
+    ("business.order_unavailable_caption", "This order is no longer available."),
     ("business.order_update_unavailable", "Updating an order is not available on linked devices yet"),
+    ("business.orders_caption", "Track orders from your catalog"),
+    ("business.orders_empty", "No orders yet"),
+    ("business.orders_empty_caption", "Orders from your catalog will show here."),
+    ("business.orders_no_match", "No orders match your search."),
+    ("business.orders_search", "Search orders"),
+    ("business.orders_title", "Orders"),
     ("business.out_of_stock", "Out of stock"),
     ("business.own_email_invalid", "Enter one email address, for example shop@example.com."),
     ("business.own_failed", "Your business profile could not be loaded."),
@@ -588,15 +650,53 @@ pub const EN: &[(&str, &str)] = &[
     ("business.own_saving", "Saving your business profile…"),
     ("business.own_title", "Business information"),
     ("business.own_website_invalid", "Enter a website address, for example example.com."),
+    ("business.payments_add", "Add payment method"),
+    ("business.payments_add_caption", "Add a payment method to send and receive payments."),
+    ("business.payments_caption", "Payment methods and history"),
+    ("business.payments_checking", "Checking availability"),
+    ("business.payments_history", "History"),
+    ("business.payments_history_empty", "No payment history"),
+    ("business.payments_history_empty_caption", "Payments you send and receive will show here."),
+    ("business.payments_methods", "Payment methods"),
     ("business.product_sold_by", "Sold by {name}"),
+    ("business.profile_caption", "Address, hours, email, websites"),
     ("business.profile_copied", "Business profile copied."),
     ("business.profile_failed", "Business information could not be loaded."),
+    ("business.profile_none", "No business profile"),
     ("business.profile_not_loaded", "The business profile has not loaded yet."),
+    ("business.profile_page", "Business profile"),
+    ("business.quantity_add_one", "Add one"),
+    ("business.quantity_remove_one", "Remove one"),
+    ("business.quick_replies_caption", "Reuse frequent messages"),
+    ("business.quick_replies_title", "Quick replies"),
+    ("business.quick_reply_add", "Add quick reply"),
+    ("business.quick_reply_delete", "Delete quick reply"),
+    ("business.quick_reply_edit", "Edit quick reply"),
+    ("business.quick_reply_empty", "No quick replies yet"),
+    ("business.quick_reply_empty_caption", "Create shortcuts for messages you send often. Type / in a chat to use one."),
+    ("business.quick_reply_hint", "Type / followed by the shortcut in a chat to insert this message."),
+    ("business.quick_reply_keywords", "Keywords"),
+    ("business.quick_reply_keywords_optional", "Keywords (optional)"),
+    ("business.quick_reply_message_required", "Enter a message."),
+    ("business.quick_reply_shortcut", "Shortcut"),
+    ("business.quick_reply_shortcut_invalid", "Shortcuts can't contain spaces or slashes."),
+    ("business.quick_reply_shortcut_required", "Enter a shortcut."),
+    ("business.recipients", "Recipients"),
+    ("business.recipients_everyone_except", "Everyone except…"),
+    ("business.recipients_not_in_address_book", "Everyone not in address book"),
+    ("business.recipients_only_send_to", "Only send to…"),
+    ("business.remove_item", "Remove item"),
     ("business.retry", "Retry"),
+    ("business.schedule", "Schedule"),
+    ("business.schedule_always", "Always send"),
+    ("business.schedule_custom", "Custom schedule"),
+    ("business.schedule_outside_hours", "Outside business hours"),
+    ("business.schedule_uses_hours", "Uses your business profile hours"),
     ("business.selected_hours", "Open for selected hours"),
     ("business.share_profile", "Share"),
     ("business.this_is_business", "This is a business account."),
     ("business.tools", "Business tools"),
+    ("business.tools_catalog_caption", "Showcase products and services"),
     ("business.view_catalog", "View catalog"),
     ("business.websites", "Website"),
     ("call.accept", "Accept"),
@@ -2267,6 +2367,7 @@ pub const ID: &[(&str, &str)] = &[
     ("bug_center.state_reported", "Terlapor"),
     ("bug_center.state_seen", "Terlihat"),
     ("bug_center.summary", "{total} issue · {new} baru · {critical} kritis"),
+    ("business.accept_order", "Terima pesanan"),
     ("business.add", "Tambah"),
     ("business.add_hours", "Tambah jam buka"),
     ("business.add_website", "Tambah situs web lain"),
@@ -2275,19 +2376,54 @@ pub const ID: &[(&str, &str)] = &[
     ("business.appointment_only", "Hanya dengan janji temu"),
     ("business.appointments_only", "Hanya dengan janji temu"),
     ("business.automatic_messages_unavailable", "Pesan otomatis belum tersedia di perangkat tertaut"),
+    ("business.away_caption", "Balas otomatis saat Anda tidak tersedia"),
+    ("business.away_send", "Kirim pesan di luar jam kerja"),
+    ("business.away_send_caption", "Balas otomatis saat Anda tidak tersedia"),
+    ("business.away_title", "Pesan di luar jam kerja"),
     ("business.business_name", "Nama bisnis"),
     ("business.cart_add_failed", "Item ini tidak dapat ditambahkan ke keranjang"),
+    ("business.cart_empty", "Keranjang Anda kosong"),
+    ("business.cart_empty_caption", "Item yang Anda tambahkan dari katalog akan muncul di sini."),
+    ("business.cart_note", "Catatan"),
+    ("business.cart_note_hint", "Tambahkan catatan"),
+    ("business.cart_place_order", "Buat pesanan"),
+    ("business.cart_sent_as_message", "Pesanan Anda akan dikirim ke bisnis sebagai pesan."),
+    ("business.cart_title", "Keranjang"),
+    ("business.catalog_add_caption", "Tambahkan item untuk menampilkan produk dan layanan Anda."),
+    ("business.catalog_add_item", "Tambah item baru"),
+    ("business.catalog_edit_item", "Edit item"),
     ("business.catalog_edit_unavailable", "Mengedit katalog belum tersedia di perangkat tertaut"),
     ("business.catalog_empty", "Bisnis ini tidak menampilkan item katalog."),
+    ("business.catalog_empty_title", "Tidak ada item katalog"),
     ("business.catalog_failed", "Katalog tidak dapat dimuat."),
+    ("business.catalog_hidden", "Tersembunyi"),
+    ("business.catalog_hidden_customers", "Tersembunyi dari pelanggan"),
+    ("business.catalog_hide_item", "Sembunyikan item"),
+    ("business.catalog_hide_item_caption", "Item tersembunyi tidak muncul di katalog Anda"),
+    ("business.catalog_item_code", "Kode item"),
+    ("business.catalog_item_code_optional", "Kode item (opsional)"),
+    ("business.catalog_item_delete", "Hapus item"),
+    ("business.catalog_item_description_optional", "Deskripsi (opsional)"),
+    ("business.catalog_item_link_optional", "Tautan (opsional)"),
+    ("business.catalog_item_name", "Nama item"),
+    ("business.catalog_item_price", "Harga"),
+    ("business.catalog_item_unavailable", "Item tidak tersedia"),
+    ("business.catalog_item_unavailable_caption", "Item katalog ini tidak lagi tersedia."),
+    ("business.catalog_message_business", "Kirim pesan ke bisnis"),
+    ("business.catalog_no_match", "Tidak ada item katalog yang cocok dengan pencarian Anda."),
     ("business.catalog_page_failed", "Item katalog lainnya tidak dapat dimuat."),
+    ("business.catalog_search", "Cari katalog"),
     ("business.catalog_title", "Katalog"),
     ("business.categories", "Kategori"),
     ("business.categories_empty", "Tidak ada lagi kategori untuk ditambahkan."),
+    ("business.check_connection", "Periksa koneksi Anda dan coba lagi."),
     ("business.closed", "Tutup"),
     ("business.closed_now", "Tutup"),
     ("business.collections_failed", "Koleksi tidak dapat dimuat."),
     ("business.contact_title", "Informasi kontak"),
+    ("business.contacts_many", "{count} kontak"),
+    ("business.contacts_none", "Tidak ada kontak yang dipilih"),
+    ("business.contacts_one", "1 kontak"),
     ("business.day_fri", "Jumat"),
     ("business.day_mon", "Senin"),
     ("business.day_sat", "Sabtu"),
@@ -2298,10 +2434,24 @@ pub const ID: &[(&str, &str)] = &[
     ("business.day_wed", "Rabu"),
     ("business.description", "Deskripsi"),
     ("business.email", "Email"),
+    ("business.greeting_caption", "Sambut pelanggan baru secara otomatis"),
+    ("business.greeting_send", "Kirim pesan sambutan"),
+    ("business.greeting_send_caption", "Sambut pelanggan secara otomatis saat mereka pertama kali mengirimi Anda pesan"),
+    ("business.greeting_title", "Pesan sambutan"),
     ("business.hours", "Jam buka"),
+    ("business.hours_closes", "Tutup"),
+    ("business.hours_note_optional", "Tambahkan catatan (opsional)"),
+    ("business.hours_open_days_many", "Buka {count} hari seminggu"),
+    ("business.hours_open_days_one", "Buka 1 hari seminggu"),
+    ("business.hours_opens", "Buka"),
+    ("business.hours_times_hint", "Masukkan waktu dalam format JJ:MM, misalnya 09:00 dan 17:00."),
+    ("business.item_name_required", "Masukkan nama item."),
+    ("business.item_price_required", "Masukkan harga."),
     ("business.labels_subtitle", "Atur chat dan pelanggan"),
     ("business.links_title", "Tautan"),
     ("business.load_more", "Muat lebih banyak"),
+    ("business.message_label", "Pesan"),
+    ("business.message_placeholder", "Masukkan pesan Anda"),
     ("business.open_24h", "Buka 24 jam"),
     ("business.open_24h_short", "Buka 24 jam"),
     ("business.open_now", "Buka sekarang"),
@@ -2316,7 +2466,15 @@ pub const ID: &[(&str, &str)] = &[
     ("business.order_status_inquiry", "Pertanyaan"),
     ("business.order_subtotal", "Subtotal"),
     ("business.order_total", "Total"),
+    ("business.order_unavailable", "Pesanan tidak tersedia"),
+    ("business.order_unavailable_caption", "Pesanan ini tidak lagi tersedia."),
     ("business.order_update_unavailable", "Memperbarui pesanan belum tersedia di perangkat tertaut"),
+    ("business.orders_caption", "Lacak pesanan dari katalog Anda"),
+    ("business.orders_empty", "Belum ada pesanan"),
+    ("business.orders_empty_caption", "Pesanan dari katalog Anda akan muncul di sini."),
+    ("business.orders_no_match", "Tidak ada pesanan yang cocok dengan pencarian Anda."),
+    ("business.orders_search", "Cari pesanan"),
+    ("business.orders_title", "Pesanan"),
     ("business.out_of_stock", "Stok habis"),
     ("business.own_email_invalid", "Masukkan satu alamat email, misalnya toko@contoh.com."),
     ("business.own_failed", "Profil bisnis Anda tidak dapat dimuat."),
@@ -2326,15 +2484,53 @@ pub const ID: &[(&str, &str)] = &[
     ("business.own_saving", "Menyimpan profil bisnis Anda…"),
     ("business.own_title", "Informasi bisnis"),
     ("business.own_website_invalid", "Masukkan alamat situs web, misalnya contoh.com."),
+    ("business.payments_add", "Tambah metode pembayaran"),
+    ("business.payments_add_caption", "Tambahkan metode pembayaran untuk mengirim dan menerima pembayaran."),
+    ("business.payments_caption", "Metode pembayaran dan riwayat"),
+    ("business.payments_checking", "Memeriksa ketersediaan"),
+    ("business.payments_history", "Riwayat"),
+    ("business.payments_history_empty", "Tidak ada riwayat pembayaran"),
+    ("business.payments_history_empty_caption", "Pembayaran yang Anda kirim dan terima akan muncul di sini."),
+    ("business.payments_methods", "Metode pembayaran"),
     ("business.product_sold_by", "Dijual oleh {name}"),
+    ("business.profile_caption", "Alamat, jam buka, email, situs web"),
     ("business.profile_copied", "Profil bisnis disalin."),
     ("business.profile_failed", "Informasi bisnis tidak dapat dimuat."),
+    ("business.profile_none", "Tidak ada profil bisnis"),
     ("business.profile_not_loaded", "Profil bisnis belum dimuat."),
+    ("business.profile_page", "Profil bisnis"),
+    ("business.quantity_add_one", "Tambah satu"),
+    ("business.quantity_remove_one", "Kurangi satu"),
+    ("business.quick_replies_caption", "Gunakan lagi pesan yang sering dikirim"),
+    ("business.quick_replies_title", "Balasan cepat"),
+    ("business.quick_reply_add", "Tambah balasan cepat"),
+    ("business.quick_reply_delete", "Hapus balasan cepat"),
+    ("business.quick_reply_edit", "Edit balasan cepat"),
+    ("business.quick_reply_empty", "Belum ada balasan cepat"),
+    ("business.quick_reply_empty_caption", "Buat pintasan untuk pesan yang sering Anda kirim. Ketik / di chat untuk menggunakannya."),
+    ("business.quick_reply_hint", "Ketik / diikuti pintasan di chat untuk menyisipkan pesan ini."),
+    ("business.quick_reply_keywords", "Kata kunci"),
+    ("business.quick_reply_keywords_optional", "Kata kunci (opsional)"),
+    ("business.quick_reply_message_required", "Masukkan pesan."),
+    ("business.quick_reply_shortcut", "Pintasan"),
+    ("business.quick_reply_shortcut_invalid", "Pintasan tidak boleh berisi spasi atau garis miring."),
+    ("business.quick_reply_shortcut_required", "Masukkan pintasan."),
+    ("business.recipients", "Penerima"),
+    ("business.recipients_everyone_except", "Semua orang kecuali…"),
+    ("business.recipients_not_in_address_book", "Semua orang yang tidak ada di buku alamat"),
+    ("business.recipients_only_send_to", "Hanya kirim ke…"),
+    ("business.remove_item", "Hapus item"),
     ("business.retry", "Coba lagi"),
+    ("business.schedule", "Jadwal"),
+    ("business.schedule_always", "Selalu kirim"),
+    ("business.schedule_custom", "Jadwal khusus"),
+    ("business.schedule_outside_hours", "Di luar jam kerja"),
+    ("business.schedule_uses_hours", "Menggunakan jam buka profil bisnis Anda"),
     ("business.selected_hours", "Buka pada jam tertentu"),
     ("business.share_profile", "Bagikan"),
     ("business.this_is_business", "Ini adalah akun bisnis."),
     ("business.tools", "Alat bisnis"),
+    ("business.tools_catalog_caption", "Tampilkan produk dan layanan"),
     ("business.view_catalog", "Lihat katalog"),
     ("business.websites", "Situs web"),
     ("call.accept", "Terima"),
@@ -3742,7 +3938,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1720, "central catalog key count");
+            assert_eq!(table.len(), 1816, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -3756,7 +3952,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (475), with no key in two tables: a duplicate would
+        // (571), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -3776,7 +3972,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 1957, "1482 egui keys plus 475 GPUI-only");
+        assert_eq!(seen.len(), 2053, "1482 egui keys plus 571 GPUI-only");
     }
 
     #[test]
@@ -4682,8 +4878,11 @@ mod tests {
         // name their catalog keys, and the media lane
         // document card names its sub-line and download
         // chip keys and the status save settlement names
-        // its saved-to notice.
-        assert_eq!(checked, 2998, "statically named lookup keys scanned");
+        // its saved-to notice. 3105 at batch 36: the
+        // labels lane names every business page string
+        // through the catalog, the GPUI-only business
+        // keys included.
+        assert_eq!(checked, 3105, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16960,8 +17159,10 @@ mod tests {
         // already carried, the conversation lane contact
         // card action rows and unsupported system row
         // keys, and the media lane document card and
-        // status save settlement sites.
-        assert_eq!(checked, 7041, "key-shaped literal sites scanned");
+        // status save settlement sites. 7352 at batch 36:
+        // the labels lane business catalog rows and their
+        // lookup sites.
+        assert_eq!(checked, 7352, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17575,7 +17776,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 475 GPUI-only keys have no file to lock
+        // keys; the 571 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -17599,6 +17800,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x800d_7f47_1db3_3c56, "a table value changed; see the test note");
+        assert_eq!(hash, 0x3679_b365_58f8_f8ec, "a table value changed; see the test note");
     }
 }
