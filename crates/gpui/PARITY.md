@@ -9850,3 +9850,28 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing against a real archive,
   Windows and macOS.
+- Batch 31 integration (all six lanes merged into `gpui`
+  one by one, no cherry-picking: settings, picker,
+  channels, business, scroll, search). The integration
+  gate caught one seam the lane gates could not: the
+  scroll lane identity test built `BusinessProps`
+  without the order placement and update fields the
+  business lane added, so the merged tree failed
+  E0063 in the test build; the test now supplies both
+  fields and an independent review passed the fix.
+  Gate once on the integration box
+  (loving-cougar-90033, fresh clone at batch 30 plus
+  the integration patch, patch sha256 identical local
+  and box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 890 gpui-app
+  tests passed in the default configuration and 922
+  with `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both), and the capture run writing 314 PNG, every
+  report at `missing_tiles=0`. Still UNVERIFIED:
+  everything the six lane entries above name, none of
+  it re-proven by this gate, which proves the seams
+  and the paint layout only; native-reference pixel
+  pairs, the paint in a real GPU window, live QR
+  pairing, and Windows and macOS stand unproven.
