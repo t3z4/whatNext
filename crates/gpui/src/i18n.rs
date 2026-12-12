@@ -4964,10 +4964,14 @@ mod tests {
         // updates group and project rows at six more
         // sites than the flat page they replace, over
         // the retired terms and unofficial note lookups.
-        // 3075 at batch 42: the conversation lane drop
+        // 3079 at batch 42: the conversation lane drop
         // overlay names the drop hint key the catalog
-        // already carried at its one lookup site.
-        assert_eq!(checked, 3075, "statically named lookup keys scanned");
+        // already carried at its one lookup site, and
+        // the shell lane root panel slice names the
+        // Account door in Privacy and the Storage door
+        // in Chats at four label sites the retired root
+        // rows named through the entry table instead.
+        assert_eq!(checked, 3079, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17291,14 +17295,18 @@ mod tests {
         // and the shell lane Help sub-pages name the
         // about fact and project key literal sites over
         // the retired terms and unofficial note sites.
-        // 7370 at batch 42: the bug bundle lane
+        // 7368 at batch 42: the bug bundle lane
         // diagnostics module names its dump and timeline
         // files and the unrelated file its bundle test
         // refuses, four filename sites over no new key,
-        // and the conversation lane drop overlay hint
-        // literal site lands over the key the catalog
-        // already carried.
-        assert_eq!(checked, 7370, "key-shaped literal sites scanned");
+        // the conversation lane drop overlay hint literal
+        // site lands over the key the catalog already
+        // carried, and the shell lane root panel slice
+        // retires the Account, Storage, Custom theme and
+        // App lock root entry key literals over the
+        // Profile entry and the Account and Storage door
+        // label sites landing.
+        assert_eq!(checked, 7368, "key-shaped literal sites scanned");
     }
 
     #[test]

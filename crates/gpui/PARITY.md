@@ -13102,3 +13102,46 @@ report at `missing_tiles=0` in both. A fourth fix
   paint and frame time, live QR pairing, a live channel
   post in the global gallery against a real account,
   Windows and macOS.
+- Batch 42 shell lane (branch `feat/gpui-shell42` over
+  batch 41 `56e2961`), auditing the settings root panel
+  and the Advanced order against the egui panel. The
+  root carried Account, Storage and data, Custom theme
+  and App lock rows the egui panel does not carry, split
+  under a whatNext section label, with Advanced after
+  Help instead of between Keyboard shortcuts and Help,
+  and Advanced put Custom theme and App lock at its end
+  where the egui page opens with them. The root now
+  slices to the egui anatomy whole: one flat list in
+  the egui order, Profile, Privacy, Chats,
+  Notifications, Keyboard shortcuts, Advanced and Help
+  and feedback, no section label, the Profile row
+  opening the editor as the egui row does. Every
+  retired door stays reachable at its page: Account
+  drills from the foot of Privacy, Storage and data
+  from the foot of Chats, and Custom theme and App
+  lock from the head of Advanced, with the back step
+  of each landing on the page that opened it, so the
+  whatNext settings stay separate inside Advanced and
+  no feature is dropped. Advanced now reads in the
+  egui order whole: intro, Custom theme, App lock,
+  language, renderer, render scale, frame rate,
+  behavior, media quality and cache size. One anatomy
+  test locks the root order, the retired root doors,
+  the drill homes and the Advanced order, and the
+  i18n pins move to 3078 checked and 7363 dotted for
+  the Account and Storage door label sites over the
+  retired root entry key literals. Gate on the lane
+  box (folk-shell42, moral-monkfish-69358, rust large
+  aarch64, https clone reset to `56e2961` plus the
+  lane patch with sha256
+  67868f3669ad2e0199c0635c1830ade3f1fa7bdc39b04f853497cda6428b4f5a
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean, 974 gpui-app tests passed (973 before, 1
+  new; 0 failed, 2 ignored doc tests). Still
+  UNVERIFIED: native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing, the
+  Account and Storage doors against a real linked
+  account, Windows and macOS.

@@ -314,7 +314,10 @@ impl SettingsPage {
     /// whose header carries no back control. Audience, blocked,
     /// locked and timer pages drill inside Privacy, the theme
     /// picker drills inside Chats, and the wallpaper picker
-    /// drills inside Custom theme, the egui steps.
+    /// drills inside Custom theme, the egui steps. Account
+    /// drills inside Privacy and Storage inside Chats, the
+    /// pages whose rows open them; Custom theme and App lock
+    /// drill inside Advanced, their egui home.
     #[must_use]
     pub const fn parent(self) -> Option<Self> {
         match self {
@@ -324,7 +327,9 @@ impl SettingsPage {
             | Self::BlockedContacts
             | Self::LockedChats
             | Self::DefaultTimer => Some(Self::Privacy),
-            Self::ThemePicker => Some(Self::Chats),
+            Self::ThemePicker | Self::Storage => Some(Self::Chats),
+            Self::Account => Some(Self::Privacy),
+            Self::CustomTheme | Self::AppLockSetup => Some(Self::Advanced),
             Self::Wallpaper => Some(Self::CustomTheme),
             Self::ManageStorage => Some(Self::Storage),
             Self::NotificationCategory(_) => Some(Self::Notifications),
@@ -334,9 +339,10 @@ impl SettingsPage {
     }
 
     /// Whether the page belongs to whatNext itself rather than
-    /// to the WhatsApp account. The root menu groups these
-    /// under their own section label, and nothing on them may
-    /// read as a WhatsApp setting.
+    /// to the WhatsApp account. Advanced is the one whatNext
+    /// door on the root panel, in the egui row order, and
+    /// Custom theme and App lock drill inside it; nothing on
+    /// them may read as a WhatsApp setting.
     #[must_use]
     pub const fn is_whatnext(self) -> bool {
         matches!(self, Self::Advanced | Self::CustomTheme | Self::AppLockSetup)
@@ -3251,15 +3257,22 @@ struct RootEntry {
     subtitle: &'static str,
 }
 
-/// The WhatsApp root rows in native order.
-const ROOT_WHATSAPP: &[RootEntry] = &[
+/// The root rows in the egui panel order, whole: Profile,
+/// Privacy, Chats, Notifications, Keyboard shortcuts,
+/// Advanced and Help and feedback, one flat list with no
+/// section label. Account, Storage and data, Custom theme
+/// and App lock carry no root row here, exactly as the egui
+/// panel carries none: Account drills from Privacy, Storage
+/// from Chats, and Custom theme and App lock from the head
+/// of Advanced, so every door stays reachable at its page.
+const ROOT_ROWS: &[RootEntry] = &[
     RootEntry {
-        page: SettingsPage::Account,
-        icon: Icon::Key,
-        title_key: "nav.account",
-        title: "Account",
-        subtitle_key: "settings.panel_account_sub",
-        subtitle: "Security notifications, account info",
+        page: SettingsPage::Profile,
+        icon: Icon::AccountCircle,
+        title_key: "settings.panel_profile",
+        title: "Profile",
+        subtitle_key: "settings.panel_profile_sub",
+        subtitle: "Name, profile photo, username",
     },
     RootEntry {
         page: SettingsPage::Privacy,
@@ -3286,14 +3299,6 @@ const ROOT_WHATSAPP: &[RootEntry] = &[
         subtitle: "Messages, groups, sounds",
     },
     RootEntry {
-        page: SettingsPage::Storage,
-        icon: Icon::Database,
-        title_key: "settings.storage_data",
-        title: "Storage and data",
-        subtitle_key: "settings.panel_storage_sub",
-        subtitle: "Network usage, auto-download",
-    },
-    RootEntry {
         page: SettingsPage::Shortcuts,
         icon: Icon::Keyboard,
         title_key: "settings.panel_shortcuts",
@@ -3301,19 +3306,6 @@ const ROOT_WHATSAPP: &[RootEntry] = &[
         subtitle_key: "settings.panel_shortcuts_sub",
         subtitle: "Quick actions",
     },
-    RootEntry {
-        page: SettingsPage::Help,
-        icon: Icon::Help,
-        title_key: "settings.panel_help",
-        title: "Help and feedback",
-        subtitle_key: "settings.panel_help_sub",
-        subtitle: "Help Center, contact us, Privacy Policy",
-    },
-];
-
-/// The whatNext root rows, under their own section label so
-/// they never read as WhatsApp settings.
-const ROOT_WHATNEXT: &[RootEntry] = &[
     RootEntry {
         page: SettingsPage::Advanced,
         icon: Icon::Settings,
@@ -3323,20 +3315,12 @@ const ROOT_WHATNEXT: &[RootEntry] = &[
         subtitle: "Renderer, quality, performance",
     },
     RootEntry {
-        page: SettingsPage::CustomTheme,
-        icon: Icon::Contrast,
-        title_key: "custom_theme.title",
-        title: "Custom theme",
-        subtitle_key: "custom_theme.panel_sub",
-        subtitle: "Accent, gradient, radius",
-    },
-    RootEntry {
-        page: SettingsPage::AppLockSetup,
-        icon: Icon::Lock,
-        title_key: "app_lock.title",
-        title: "App lock",
-        subtitle_key: "app_lock.panel_sub",
-        subtitle: "Require a code to open whatNext",
+        page: SettingsPage::Help,
+        icon: Icon::Help,
+        title_key: "settings.panel_help",
+        title: "Help and feedback",
+        subtitle_key: "settings.panel_help_sub",
+        subtitle: "Help Center, contact us, Privacy Policy",
     },
 ];
 
@@ -3375,24 +3359,12 @@ fn root_body<T: 'static>(
         children.push(profile_block(props, cx, on_action).into_any_element());
         children.push(divider(theme).into_any_element());
     }
-    let whatsapp: Vec<&RootEntry> = ROOT_WHATSAPP
-        .iter()
-        .filter(|entry| root_entry_matches(entry, query, props.locale))
-        .collect();
-    let whatnext: Vec<&RootEntry> = ROOT_WHATNEXT
-        .iter()
-        .filter(|entry| root_entry_matches(entry, query, props.locale))
-        .collect();
-    for entry in &whatsapp {
+    let rows: Vec<&RootEntry> =
+        ROOT_ROWS.iter().filter(|entry| root_entry_matches(entry, query, props.locale)).collect();
+    for entry in &rows {
         children.push(root_row(props, entry, cx, on_action));
     }
-    if !whatnext.is_empty() {
-        children.push(section_label(theme, "whatNext").into_any_element());
-        for entry in &whatnext {
-            children.push(root_row(props, entry, cx, on_action));
-        }
-    }
-    if whatsapp.is_empty() && whatnext.is_empty() {
+    if rows.is_empty() {
         children.push(
             empty_state(
                 theme,
@@ -3590,23 +3562,23 @@ fn root_row<T: 'static>(
     let theme = props.theme;
     let page = entry.page;
     let id = match page {
-        SettingsPage::Account => "settings-root-account",
+        SettingsPage::Profile => "settings-root-profile",
         SettingsPage::Privacy => "settings-root-privacy",
         SettingsPage::Chats => "settings-root-chats",
         SettingsPage::Notifications => "settings-root-notifications",
-        SettingsPage::Storage => "settings-root-storage",
         SettingsPage::Shortcuts => "settings-root-shortcuts",
-        SettingsPage::Help => "settings-root-help",
         SettingsPage::Advanced => "settings-root-advanced",
-        SettingsPage::CustomTheme => "settings-root-custom-theme",
-        SettingsPage::AppLockSetup => "settings-root-app-lock",
+        SettingsPage::Help => "settings-root-help",
         _ => "settings-root-row",
     };
-    register_button_stop(
-        id,
-        label(entry.title_key, entry.title, props.locale).to_string(),
-        SettingsAction::OpenPage(page),
-    );
+    // The Profile row opens the editor itself, the egui
+    // row's destination; every other row opens its page.
+    let action = if page == SettingsPage::Profile {
+        SettingsAction::EditProfile
+    } else {
+        SettingsAction::OpenPage(page)
+    };
+    register_button_stop(id, label(entry.title_key, entry.title, props.locale).to_string(), action);
     let focused = stop_focused(props, id);
     a11y::button(label(entry.title_key, entry.title, props.locale).to_string())
         .with_description(label(entry.subtitle_key, entry.subtitle, props.locale).to_string())
@@ -3634,12 +3606,12 @@ fn root_row<T: 'static>(
             row.child(div().size(px(8.0)).rounded_full().bg(theme.colors.accent.gpui()))
         })
         .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, SettingsAction::OpenPage(page), cx);
+            on_action(this, action, cx);
         }))
         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
             if row_key_activates(event.keystroke.key.as_str()) {
                 cx.stop_propagation();
-                on_action(this, SettingsAction::OpenPage(page), cx);
+                on_action(this, action, cx);
             }
         }))
         .into_any_element()
@@ -5022,6 +4994,21 @@ fn privacy_body<T: 'static>(
             label("app_lock.privacy_pointer_deep", "App lock is a whatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel.", props.locale),
         )
         .into_any_element(),
+        divider(theme).into_any_element(),
+        // The Account door: the egui root panel carries no
+        // Account row, so the page holding the security
+        // notifications, two-step verification and account
+        // actions drills from Privacy and security here.
+        nav_row(
+            props,
+            "settings-privacy-account",
+            Icon::Key,
+            label("nav.account", "Account", props.locale),
+            label("settings.panel_account_sub", "Security notifications, account info", props.locale).to_string(),
+            SettingsAction::OpenPage(SettingsPage::Account),
+            cx,
+            on_action,
+        ),
     ])
 }
 
@@ -5414,7 +5401,10 @@ fn chats_body<T: 'static>(
     // images, in that order. No wallpaper, font size,
     // backup or chat history row stands here; the egui
     // shell ruled those out of this panel, and the
-    // wallpaper lives under Custom theme.
+    // wallpaper lives under Custom theme. The Storage
+    // and data door closes the page: the egui root panel
+    // carries no storage row, and the chat media store
+    // and its auto-download choices drill from here.
     let theme = props.theme;
     let state = props.state;
     div().flex().flex_col().children(vec![
@@ -5492,6 +5482,18 @@ fn chats_body<T: 'static>(
                 props.locale,
             ),
             SettingToggle::AnimatedAutoplay,
+            cx,
+            on_action,
+        ),
+        divider(theme).into_any_element(),
+        nav_row(
+            props,
+            "settings-chats-storage",
+            Icon::Database,
+            label("settings.storage_data", "Storage and data", props.locale),
+            label("settings.panel_storage_sub", "Network usage, auto-download", props.locale)
+                .to_string(),
+            SettingsAction::OpenPage(SettingsPage::Storage),
             cx,
             on_action,
         ),
@@ -6477,6 +6479,12 @@ fn help_whatsapp_body<T: 'static>(
 // Advanced (whatNext)
 // ----------------------------------------------------------------
 
+/// The Advanced page in the egui order whole: the intro,
+/// Custom theme and App lock at the head, then language,
+/// renderer, render scale, frame rate, behavior, media
+/// quality and cache size. The renderer row reads GPUI
+/// here, this build's one renderer, where the egui page
+/// offers its choice.
 fn advanced_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -6549,6 +6557,34 @@ fn advanced_body<T: 'static>(
             ),
         )
         .into_any_element(),
+        section_label(theme, label("custom_theme.group", "Custom theme", props.locale))
+            .into_any_element(),
+        nav_row(
+            props,
+            "settings-advanced-custom-theme",
+            Icon::Contrast,
+            label("custom_theme.title", "Custom theme", props.locale),
+            label("custom_theme.panel_sub", "Accent, gradient, radius", props.locale).to_string(),
+            SettingsAction::OpenPage(SettingsPage::CustomTheme),
+            cx,
+            on_action,
+        ),
+        section_label(theme, label("app_lock.group", "App lock", props.locale)).into_any_element(),
+        nav_row(
+            props,
+            "settings-advanced-app-lock",
+            Icon::Lock,
+            label("app_lock.title", "App lock", props.locale),
+            if state.app_lock_enabled {
+                label("profile.on", "On", props.locale)
+            } else {
+                label("profile.off", "Off", props.locale)
+            }
+            .to_string(),
+            SettingsAction::OpenPage(SettingsPage::AppLockSetup),
+            cx,
+            on_action,
+        ),
         segmented(
             props,
             "settings-advanced-language",
@@ -6628,34 +6664,6 @@ fn advanced_body<T: 'static>(
             "settings-advanced-cache",
             label("advanced_page.cache_size", "Cache size", props.locale),
             &cache,
-            cx,
-            on_action,
-        ),
-        section_label(theme, label("custom_theme.title", "Custom theme", props.locale))
-            .into_any_element(),
-        nav_row(
-            props,
-            "settings-advanced-custom-theme",
-            Icon::Contrast,
-            label("custom_theme.title", "Custom theme", props.locale),
-            label("custom_theme.panel_sub", "Accent, gradient, radius", props.locale).to_string(),
-            SettingsAction::OpenPage(SettingsPage::CustomTheme),
-            cx,
-            on_action,
-        ),
-        section_label(theme, label("app_lock.title", "App lock", props.locale)).into_any_element(),
-        nav_row(
-            props,
-            "settings-advanced-app-lock",
-            Icon::Lock,
-            label("app_lock.title", "App lock", props.locale),
-            if state.app_lock_enabled {
-                label("profile.on", "On", props.locale)
-            } else {
-                label("profile.off", "Off", props.locale)
-            }
-            .to_string(),
-            SettingsAction::OpenPage(SettingsPage::AppLockSetup),
             cx,
             on_action,
         ),
@@ -8216,7 +8224,10 @@ mod tests {
             Some(SettingsPage::Privacy)
         );
         assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
-        assert_eq!(SettingsPage::Account.parent(), Some(SettingsPage::Root));
+        assert_eq!(SettingsPage::Account.parent(), Some(SettingsPage::Privacy));
+        assert_eq!(SettingsPage::Storage.parent(), Some(SettingsPage::Chats));
+        assert_eq!(SettingsPage::CustomTheme.parent(), Some(SettingsPage::Advanced));
+        assert_eq!(SettingsPage::AppLockSetup.parent(), Some(SettingsPage::Advanced));
         for page in [SettingsPage::Advanced, SettingsPage::CustomTheme, SettingsPage::AppLockSetup]
         {
             assert!(page.is_whatnext(), "{page:?} is a whatNext page");
@@ -8224,9 +8235,23 @@ mod tests {
         for page in [SettingsPage::Account, SettingsPage::Privacy, SettingsPage::Chats] {
             assert!(!page.is_whatnext(), "{page:?} is a WhatsApp page");
         }
-        // Root rows never mix the families.
-        assert!(ROOT_WHATSAPP.iter().all(|entry| !entry.page.is_whatnext()));
-        assert!(ROOT_WHATNEXT.iter().all(|entry| entry.page.is_whatnext()));
+        // The root rows stand in the egui panel order
+        // whole, one flat list: no Account, Storage,
+        // Custom theme or App lock row, and Advanced
+        // between Keyboard shortcuts and Help.
+        let root_pages: Vec<SettingsPage> = ROOT_ROWS.iter().map(|entry| entry.page).collect();
+        assert_eq!(
+            root_pages,
+            [
+                SettingsPage::Profile,
+                SettingsPage::Privacy,
+                SettingsPage::Chats,
+                SettingsPage::Notifications,
+                SettingsPage::Shortcuts,
+                SettingsPage::Advanced,
+                SettingsPage::Help,
+            ]
+        );
     }
 
     #[test]
@@ -8567,7 +8592,7 @@ mod tests {
         }
         // The root subtitle is the egui panel line, and
         // wallpaper no longer matches the Chats root row.
-        let chats_root = &ROOT_WHATSAPP[2];
+        let chats_root = &ROOT_ROWS[2];
         assert_eq!(chats_root.subtitle, "Theme, chat settings");
         assert!(!root_entry_matches(chats_root, "chats wallpaper", Locale::En));
     }
@@ -8703,13 +8728,88 @@ mod tests {
     }
 
     #[test]
+    fn root_panel_and_advanced_match_the_egui_anatomy() {
+        // The root panel whole: the egui rows in order,
+        // no section label, and the four retired root
+        // doors drilling from their pages instead.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let root_start = src.find("fn root_body").expect("root body");
+        let root_end = root_start + src[root_start..].find("fn search_field").expect("search");
+        let root = &src[root_start..root_end];
+        assert!(!root.contains(concat!("section_", "label")), "no root section label");
+        for gone in [
+            concat!("settings-root-", "account"),
+            concat!("settings-root-", "storage"),
+            concat!("settings-root-", "custom-theme"),
+            concat!("settings-root-", "app-lock"),
+        ] {
+            assert!(!src.contains(gone), "{gone} stays off the root panel");
+        }
+        // Account drills from Privacy, Storage from
+        // Chats, each closing its page.
+        let privacy_start = src.find("fn privacy_body").expect("privacy body");
+        let privacy_end =
+            privacy_start + src[privacy_start..].find("fn audience_body").expect("audience");
+        let privacy = &src[privacy_start..privacy_end];
+        assert!(privacy.contains("settings-privacy-account"));
+        assert!(
+            privacy.find("settings-privacy-account").expect("account door")
+                > privacy.find("settings-privacy-link-previews").expect("link previews"),
+            "account door closes Privacy"
+        );
+        let chats_start = src.find("fn chats_body").expect("chats body");
+        let chats_end =
+            chats_start + src[chats_start..].find("fn spell_personal_editor").expect("spell");
+        let chats = &src[chats_start..chats_end];
+        assert!(
+            chats.find("settings-chats-storage").expect("storage door")
+                > chats.find("settings-chats-autoplay").expect("autoplay"),
+            "storage door closes Chats"
+        );
+        // Advanced in the egui order: Custom theme and
+        // App lock at the head, language after them,
+        // behavior and media after the frame rate.
+        let adv_start = src.find("fn advanced_body").expect("advanced body");
+        let adv_end =
+            adv_start + src[adv_start..].find("fn gradient_stop_editor").expect("gradient");
+        let advanced = &src[adv_start..adv_end];
+        let order = [
+            "settings-advanced-custom-theme",
+            "settings-advanced-app-lock",
+            "settings-advanced-language",
+            "settings-advanced-render-scale",
+            "settings-advanced-frame-cap",
+            "settings-advanced-animations",
+            "settings-advanced-debug",
+            "settings-advanced-media-quality",
+            "settings-advanced-cache",
+        ];
+        let positions: Vec<usize> =
+            order.iter().map(|id| advanced.find(id).expect("row stands")).collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui Advanced order");
+        // Back steps land on the door pages.
+        let mut state = SettingsDeepState { page: SettingsPage::Account, ..Default::default() };
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Privacy);
+        state.page = SettingsPage::Storage;
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Chats);
+        state.page = SettingsPage::CustomTheme;
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Advanced);
+        state.page = SettingsPage::AppLockSetup;
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Advanced);
+    }
+
+    #[test]
     fn root_search_filters_panel_rows_only() {
-        let privacy = &ROOT_WHATSAPP[1];
+        let privacy = &ROOT_ROWS[1];
         assert!(root_entry_matches(privacy, "", Locale::En));
         assert!(root_entry_matches(privacy, "privacy blocked", Locale::En));
         assert!(!root_entry_matches(privacy, "privacy wallpaper", Locale::En));
         assert!(!root_entry_matches(privacy, "renderer", Locale::En));
-        assert!(root_entry_matches(&ROOT_WHATNEXT[0], "renderer", Locale::En));
+        assert!(root_entry_matches(&ROOT_ROWS[5], "renderer", Locale::En));
         assert!(root_entry_matches(privacy, "privasi diblokir", Locale::Id));
         // Spaces alone filter nothing: the profile block
         // stands, the egui trim rule.
@@ -8785,10 +8885,23 @@ mod tests {
         for online in OnlineAudience::ALL {
             pairs.push((online.label_key(), online.label()));
         }
-        for entry in ROOT_WHATSAPP.iter().chain(ROOT_WHATNEXT) {
+        for entry in ROOT_ROWS {
             pairs.push((entry.title_key, entry.title));
             pairs.push((entry.subtitle_key, entry.subtitle));
         }
+        // The four doors that left the root panel drill
+        // from their pages now; their row keys join the
+        // sweep here so the Indonesian paint of those
+        // rows stays proven after the move.
+        pairs.extend([
+            (concat!("nav.", "account"), "Account"),
+            (concat!("settings.", "panel_account_sub"), "Security notifications, account info"),
+            (concat!("settings.", "storage_data"), "Storage and data"),
+            (concat!("settings.", "panel_storage_sub"), "Network usage, auto-download"),
+            (concat!("custom_theme.", "group"), "Custom theme"),
+            (concat!("custom_theme.", "panel_sub"), "Accent, gradient, radius"),
+            (concat!("app_lock.", "group"), "App lock"),
+        ]);
         // The long Indonesian prose the shot pages wrap at
         // the fixed 440 pt panel width, one or more per
         // painted page, named by key with the English

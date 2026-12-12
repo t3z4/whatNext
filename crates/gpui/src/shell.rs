@@ -35572,7 +35572,7 @@ mod tests {
             shell.escape(cx);
             faces.push((
                 "escape two-pane drilled settings steps",
-                shell.settings_state.page == SettingsPage::Root,
+                shell.settings_state.page == SettingsPage::Privacy,
             ));
             reset(shell, Destination::Business);
             shell.platform.mode = LayoutMode::TwoPane;
