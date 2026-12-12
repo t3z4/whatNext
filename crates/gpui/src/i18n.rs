@@ -4949,12 +4949,14 @@ mod tests {
         // history rows and their pages as statically
         // named lookups, the theme page keeps its radios
         // alone, and the wallpaper row lands under
-        // custom theme. 3064 at batch 41: the bug bundle
+        // custom theme. 3066 at batch 41: the bug bundle
         // lane group header names the area keys the
         // catalog already carried at its label site, the
         // enumeration folding the locale key table the
-        // header reads through.
-        assert_eq!(checked, 3064, "statically named lookup keys scanned");
+        // header reads through, and the conversation
+        // lane blocked strip names the blocked note and
+        // the unblock keys the catalog already carried.
+        assert_eq!(checked, 3066, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17263,10 +17265,13 @@ mod tests {
         // replace, and the shell lane chats slice
         // retires the wallpaper, font size, backup and
         // history key literal sites over the anatomy
-        // test and the custom theme wallpaper row. 7355
+        // test and the custom theme wallpaper row. 7357
         // at batch 41: the labels lane editor validation
-        // test names its three refusal keys once more.
-        assert_eq!(checked, 7355, "key-shaped literal sites scanned");
+        // test names its three refusal keys once more,
+        // and the conversation lane blocked strip note
+        // and unblock literal sites land over keys the
+        // catalog already carried.
+        assert_eq!(checked, 7357, "key-shaped literal sites scanned");
     }
 
     #[test]
