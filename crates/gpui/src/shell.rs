@@ -3152,6 +3152,19 @@ pub struct Shell {
     /// The standing Select messages mode, bound to the
     /// chat it was made in; it never outlives that chat.
     message_selection: Option<MessageSelection>,
+    /// The locate highlight standing on one message
+    /// of the open chat, armed by a jump landing
+    /// (global and in-chat search, starred, gallery,
+    /// quote and pinned reveals) and cleared at the
+    /// span's end, the egui highlight state: chat,
+    /// message and the instant the landing armed it.
+    locate_highlight: Option<(ChatId, MessageId, Instant)>,
+    /// The repaint wake for the standing locate
+    /// highlight, keyed to the landing it serves so
+    /// a re-jump restarts the fade and an animations
+    /// toggle re-arms the cadence.
+    locate_timer: Option<Task<()>>,
+    locate_timer_for: Option<(ChatId, MessageId, Instant, bool)>,
     /// Keyboard highlight over the choice dialog rows,
     /// cancel last.
     choice_highlight: Option<usize>,
@@ -3525,6 +3538,9 @@ impl Shell {
             msg_choice: None,
             message_info: None,
             message_selection: None,
+            locate_highlight: None,
+            locate_timer: None,
+            locate_timer_for: None,
             choice_highlight: None,
             voice_speeds: HashMap::new(),
             voice_player: None,
@@ -3644,6 +3660,10 @@ impl Shell {
                     // cadence; scrolling itself raises no
                     // shell render to arm it from.
                     shell.ensure_gif_tile_timer(cx);
+                    // A locate landing armed without a
+                    // context (in-chat search typing)
+                    // starts its fade wake here.
+                    shell.ensure_locate_timer(cx);
                     true
                 })
                 .unwrap_or(false);
@@ -5808,6 +5828,20 @@ impl Shell {
                 self.close_message_info();
             }
         }
+        // A locate highlight whose chat switched away
+        // or whose message left the rows washes
+        // nothing: it clears here instead of standing
+        // over a later landing, the one-shot egui
+        // clear made whole.
+        if let Some((chat_id, message_id, _)) = self.locate_highlight {
+            let stands = Some(chat_id) == self.open_chat
+                && rows.iter().any(|row| row.contains_message(message_id));
+            if !stands {
+                self.locate_highlight = None;
+                self.locate_timer = None;
+                self.locate_timer_for = None;
+            }
+        }
         // Stamp the voice playback standing onto the
         // rows: per-message speed, the session's
         // playhead and the fetch dim.
@@ -6764,14 +6798,110 @@ impl Shell {
         }
     }
 
-    /// Jump to one message: open its chat, then reveal the
-    /// row the message stands on.
+    /// Jump to one message: open its chat, then land
+    /// on the message with the locate wash. A chat
+    /// that did not open (the gate, a locked folder)
+    /// lands nowhere: the standing rows belong to
+    /// another chat and never reveal or wash for it.
     fn jump_to_message(&mut self, chat_id: ChatId, message_id: MessageId, cx: &mut Context<Self>) {
         self.activate_chat(chat_id, cx);
-        if let Some(row) = self.rows.iter().position(|row| row.contains_message(message_id)) {
-            self.list_state.scroll_to_reveal_item(row);
+        if self.open_chat == Some(chat_id) {
+            self.locate_message(message_id);
+            self.ensure_locate_timer(cx);
         }
         cx.notify();
+    }
+
+    /// Land the stream on one message of the open
+    /// chat: reveal its row and arm the fading locate
+    /// wash over its bubble, the landing every jump
+    /// surface uses (search, starred, gallery, quote
+    /// and pinned reveals), the egui `locate_message`
+    /// whole. A target the rows do not hold clears
+    /// any standing wash and travels nowhere, the
+    /// one-shot egui clear. Returns whether the
+    /// landing stood.
+    fn locate_message(&mut self, message_id: MessageId) -> bool {
+        let Some(chat_id) = self.open_chat else {
+            return false;
+        };
+        let Some(row) = self.rows.iter().position(|row| row.contains_message(message_id)) else {
+            self.locate_highlight = None;
+            self.locate_timer = None;
+            self.locate_timer_for = None;
+            return false;
+        };
+        self.list_state.scroll_to_reveal_item(row);
+        self.locate_highlight = Some((chat_id, message_id, Instant::now()));
+        true
+    }
+
+    /// The locate wash this frame paints: the
+    /// standing message and its alpha, only beside
+    /// the chat it landed in and inside its span.
+    fn locate_paint(&self) -> Option<(MessageId, u8)> {
+        let (chat_id, message_id, started) = self.locate_highlight?;
+        if Some(chat_id) != self.open_chat {
+            return None;
+        }
+        let alpha = conversation::locate_highlight_alpha(
+            started.elapsed().as_secs_f64(),
+            self.settings_state.animations,
+        )?;
+        Some((message_id, alpha))
+    }
+
+    /// Arm the repaint wake for the standing locate
+    /// highlight: animated, a frame cadence tick
+    /// repaints the fade; with animation off the
+    /// wash rests steady and one wake at the span's
+    /// end clears it, the egui timed wake. The wake
+    /// keys on the landing, so a re-jump or an
+    /// animations toggle replaces it whole.
+    fn ensure_locate_timer(&mut self, cx: &mut Context<Self>) {
+        let Some((chat_id, message_id, started)) = self.locate_highlight else {
+            self.locate_timer = None;
+            self.locate_timer_for = None;
+            return;
+        };
+        let animated = self.settings_state.animations;
+        let identity = (chat_id, message_id, started, animated);
+        if self.locate_timer_for == Some(identity) && self.locate_timer.is_some() {
+            return;
+        }
+        self.locate_timer_for = Some(identity);
+        self.locate_timer = Some(cx.spawn(async move |this, cx| loop {
+            let elapsed = started.elapsed().as_secs_f64();
+            let remaining = (conversation::LOCATE_HIGHLIGHT_SECS - elapsed).max(0.0);
+            let wait = if animated {
+                Duration::from_millis(33).min(Duration::from_secs_f64(remaining))
+            } else {
+                Duration::from_secs_f64(remaining)
+            };
+            cx.background_executor().timer(wait).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    let standing = shell.locate_highlight == Some((chat_id, message_id, started));
+                    if !standing {
+                        return false;
+                    }
+                    if shell.locate_paint().is_none() {
+                        shell.locate_highlight = None;
+                        shell.locate_timer = None;
+                        shell.locate_timer_for = None;
+                        cx.notify();
+                        return false;
+                    }
+                    if animated {
+                        cx.notify();
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
     }
 
     fn activate_chat(&mut self, id: ChatId, cx: &mut Context<Self>) {
@@ -10241,6 +10371,7 @@ impl Shell {
                 | ConversationAction::OpenOrder(_)
                 | ConversationAction::OpenPreviewLink(_)
                 | ConversationAction::OpenNotice(_)
+                | ConversationAction::QuoteJump(..)
                 | ConversationAction::OpenEncryptionNotice => return,
                 _ => {}
             }
@@ -10261,6 +10392,17 @@ impl Shell {
             ConversationAction::Search => self.open_in_chat_search(cx),
             ConversationAction::More => self.open_menu(MenuKind::ConversationMore, cx),
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
+            ConversationAction::QuoteJump(quoting, target) => {
+                // A self-named target is corrupt data,
+                // not a jump: it refuses outright, the
+                // egui resolver rule. A named original
+                // outside the rows travels nowhere.
+                if target != quoting {
+                    self.locate_message(target);
+                    self.ensure_locate_timer(cx);
+                }
+                cx.notify();
+            }
             ConversationAction::MessageAnchor(id, x, y) => {
                 self.menu_anchor_point = Some((id, x, y));
             }
@@ -10503,8 +10645,9 @@ impl Shell {
                 }
             }
             InfoAction::OpenStarred(index) => {
-                if let Some(row) = self.starred_row(index) {
-                    self.list_state.scroll_to_reveal_item(row);
+                if let Some(message_id) = self.starred_message_id(index) {
+                    self.locate_message(message_id);
+                    self.ensure_locate_timer(cx);
                     if self.platform.mode.is_single_pane() {
                         self.platform.drawer_open = false;
                         self.mobile_page = MobilePage::Conversation;
@@ -16304,10 +16447,18 @@ impl Shell {
     }
 
     fn reveal_in_chat_match(&mut self) {
+        // The strip stands on its own chat: a match
+        // lands only while that chat is the open one,
+        // with the locate wash singling it out, the
+        // egui strip landing. The fade wake arms on
+        // the poll cadence where typing armed it
+        // without a context, and at once where the
+        // step arm holds one.
+        if self.search_state.in_chat.chat_id != self.open_chat {
+            return;
+        }
         if let Some(message_id) = self.search_state.in_chat.current_match() {
-            if let Some(row) = self.rows.iter().position(|row| row.contains_message(message_id)) {
-                self.list_state.scroll_to_reveal_item(row);
-            }
+            self.locate_message(message_id);
         }
     }
 
@@ -16456,6 +16607,7 @@ impl Shell {
             SearchAction::InChatNext | SearchAction::InChatPrevious => {
                 if self.in_chat_search_painted() {
                     self.reveal_in_chat_match();
+                    self.ensure_locate_timer(cx);
                 }
                 cx.notify();
             }
@@ -19918,7 +20070,10 @@ impl Shell {
             }
             media::OpenRoute::OpenLink(url) => cx.open_url(&url),
             media::OpenRoute::LocateInChat => match item.chat {
-                Some(chat) => self.activate_chat(chat, cx),
+                // View-once locates its message in its
+                // chat: the jump landing, scroll and
+                // wash, the egui gallery locate.
+                Some(chat) => self.jump_to_message(chat, MessageId(item.id.0), cx),
                 None => {
                     self.toast(
                         ToastKind::Info,
@@ -21459,7 +21614,7 @@ impl Shell {
         )
     }
 
-    fn starred_row(&self, index: usize) -> Option<usize> {
+    fn starred_message_id(&self, index: usize) -> Option<MessageId> {
         let starred: Vec<MessageId> = self
             .rows
             .iter()
@@ -21468,8 +21623,7 @@ impl Shell {
             .map(|row| row.message.id)
             .collect();
         // The dock lists newest first; rows run oldest first.
-        let id = starred.iter().rev().nth(index)?;
-        self.rows.iter().position(|row| row.contains_message(*id))
+        starred.iter().rev().nth(index).copied()
     }
 
     fn toggle_mute_open(&mut self, cx: &mut Context<Self>) {
@@ -25655,15 +25809,15 @@ impl Shell {
     /// The pinned banner's reveal click, a direct
     /// handler outside the conversation funnel: the
     /// caption blurs like every funnel click blurs
-    /// it, then the pinned message scrolls into view.
+    /// it, then the pinned message lands with the
+    /// locate wash, the jump landing.
     fn reveal_pinned_message(&mut self, message_id: MessageId, cx: &mut Context<Self>) {
         if !self.conversation_painted() {
             return;
         }
         self.leave_caption_edit("conversation");
-        if let Some(row) = self.rows.iter().position(|row| row.contains_message(message_id)) {
-            self.list_state.scroll_to_reveal_item(row);
-        }
+        self.locate_message(message_id);
+        self.ensure_locate_timer(cx);
         cx.notify();
     }
 
@@ -25812,6 +25966,7 @@ impl Shell {
             .as_ref()
             .filter(|selection| Some(selection.chat_id) == self.open_chat);
         pane.focused_stop = self.focus_stop.as_deref();
+        pane.locate_highlight = self.locate_paint();
         pane.show_back = self.platform.mode.is_single_pane();
         pane.chat_doodle = self.settings_state.chat_doodle;
         pane.font_size_points = self.settings_state.font_size.points() as u32;
@@ -32162,6 +32317,89 @@ mod tests {
             assert!(
                 faces.iter().all(|(_, passed)| *passed),
                 "every direct click ends the edit: {faces:?}"
+            );
+        });
+    }
+
+    /// Every jump landing arms the locate wash over
+    /// its bubble, the egui landing: a global result
+    /// opening another chat, a quote tap, the pinned
+    /// banner, the dock starred entry and the in-chat
+    /// search match. A miss clears the standing wash
+    /// and travels nowhere, a self-quote refuses, an
+    /// expired span paints nothing, and animation off
+    /// rests the wash steady.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn jump_landings_arm_the_locate_wash() {
+        with_headless_shell(|shell, cx| {
+            let (chat, other) = two_chat_ids(shell);
+            let other_first = shell
+                .model()
+                .messages_for(other)
+                .first()
+                .map(|message| message.id)
+                .expect("the other demo chat has a message");
+            let mut faces = Vec::new();
+            shell.jump_to_message(other, other_first, cx);
+            faces.push((
+                "global jump",
+                shell.open_chat == Some(other)
+                    && shell
+                        .locate_paint()
+                        .is_some_and(|(id, alpha)| id == other_first && alpha > 60),
+            ));
+            shell.jump_to_message(chat, MessageId(999_999), cx);
+            faces.push((
+                "miss clears",
+                shell.open_chat == Some(chat) && shell.locate_highlight.is_none(),
+            ));
+            // The demo reply quotes the starred, pinned
+            // message 2 of the first chat.
+            shell.on_conversation_action(
+                ConversationAction::QuoteJump(MessageId(5), MessageId(2)),
+                cx,
+            );
+            faces.push((
+                "quote jump",
+                shell.locate_paint().is_some_and(|(id, _)| id == MessageId(2)),
+            ));
+            shell.locate_highlight = None;
+            shell.on_conversation_action(
+                ConversationAction::QuoteJump(MessageId(2), MessageId(2)),
+                cx,
+            );
+            faces.push(("self quote refuses", shell.locate_highlight.is_none()));
+            shell.reveal_pinned_message(MessageId(2), cx);
+            faces.push((
+                "pinned reveal",
+                shell.locate_paint().is_some_and(|(id, _)| id == MessageId(2)),
+            ));
+            shell.locate_highlight = None;
+            shell.platform.drawer_open = true;
+            shell.on_info_action(InfoAction::OpenStarred(0), cx);
+            faces.push((
+                "starred entry",
+                shell.locate_paint().is_some_and(|(id, _)| id == MessageId(2)),
+            ));
+            shell.platform.drawer_open = false;
+            shell.locate_highlight = None;
+            shell.search_state.in_chat.open(chat);
+            shell.search_state.in_chat.set_query("Rail");
+            shell.refresh_in_chat_matches();
+            faces.push((
+                "in-chat match",
+                shell.locate_paint().is_some_and(|(id, _)| id == MessageId(2)),
+            ));
+            shell.settings_state.animations = false;
+            shell.locate_message(MessageId(2));
+            faces.push(("steady wash", shell.locate_paint() == Some((MessageId(2), 40))));
+            shell.locate_highlight =
+                Some((chat, MessageId(2), Instant::now() - Duration::from_secs(2)));
+            faces.push(("expired paints nothing", shell.locate_paint().is_none()));
+            assert!(
+                faces.iter().all(|(_, passed)| *passed),
+                "every jump landing washes its bubble: {faces:?}"
             );
         });
     }
