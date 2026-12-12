@@ -26,7 +26,7 @@ the evidence; this table only summarises it honestly.
 | Attach menu, emoji sticker gif picker, doc preview, location | Coded, headless-proven; picker sheets localized EN and ID, live picker wire UNVERIFIED |
 | Contact group channel community info dock and subpages | Coded, headless-proven; live data UNVERIFIED |
 | Status list, viewer, text status, status composer sheets | Coded; live status wire UNVERIFIED |
-| Channels followed owned, directory, channel admin | Coded; directory fetch and report flow have no backend call yet |
+| Channels followed owned, directory, channel admin | Coded; directory and channel report have no backend contract, both paint honest unavailable states |
 | Communities list, create, join, community view | Coded; live community wire UNVERIFIED |
 | Calls list, dialpad, favorites, link join send, call overlay | Coded; live call media UNVERIFIED |
 | Settings profile privacy chats notifications appearance help | Coded, headless-proven; every persisted advanced row has a GPUI lever (batch 30), keep chats archived applies on incoming (batch 31) |
@@ -9671,3 +9671,65 @@ report at `missing_tiles=0` in both. A fourth fix
   UNVERIFIED: native-reference pixel pairs, GPU window
   paint and frame time, the live picker wire on a real
   account, live QR pairing, and Windows and macOS.
+- Batch 31 channels lane (branch `feat/gpui-channels31`
+  over batch 30 `910e962`): the directory fetch and the
+  channel report flow audited against the backend, core
+  and store contracts as they stand, and the gap proven
+  in code rather than carried as a note. The contract
+  channel commands are the followed list, follow and
+  unfollow, create, history, watch, react, poll create
+  and vote, post edit and revoke, info, mute, info edit,
+  picture, ownership, demote and follower mute; no
+  directory or discovery command and no channel report
+  command stands among them, and core and store carry
+  neither. The live session reaches the protocol library
+  only through `list_subscribed`, per-channel metadata
+  (`fetch_newsletter` by key) and the typed newsletter
+  writes; no discovery operation is called anywhere in
+  the tree, and `LiveChannel` carries no category a
+  directory could group by. `ReportSpam` is the only
+  report command and it names one message (protocol id,
+  sender, timestamp, the message-menu flow) with no
+  reason and no details, so filing the channel report
+  page through it would misreport. The contract this
+  surface needs, recorded for whoever builds it: a
+  directory fetch command answered by entries with
+  categories and a next-page cursor plus a typed failure,
+  over a protocol discovery operation the library does
+  not yet expose to this tree; and a channel report
+  command carrying the channel JID, the picked reason,
+  the optional details and the also-block choice,
+  answered by a reported or failed event, over a
+  protocol newsletter report operation. Until those
+  stand, both pages paint honest unavailable states and
+  no fake data: the report page already did, and the
+  directory now does too. It previously borrowed the
+  followed list load state, so an empty directory under
+  Ready read as a fetch that answered with nothing, and
+  its retry refreshed the followed list. The channels
+  load state now carries an explicit `Unavailable`
+  variant, distinct from an answered-empty Ready and a
+  refused Failed, the directory body classification is
+  one pure function the render and its test share
+  (unavailable wins over any rows, loading and failed
+  replace the body only while nothing stands, an
+  answered fetch is the empty state), the unavailable
+  body is the notice and a Close pill with no search
+  pill over nothing and no retry, and a stray retry or
+  load-more answers with the unavailable toast. New
+  wording `channels.find_unavailable` in both locales,
+  UNVERIFIED against a native frame like the rest of the
+  directory and report wording. Gate on the lane box
+  (folk-channels31, rare-spider-93813, fresh clone at the
+  base, patch sha256 identical local and box, paused
+  after): fmt check clean, clippy `--all-targets
+  -D warnings` clean in the default and headless-shots
+  configurations, tests 879 passed default and 911
+  passed with headless-shots, capture 314 shots at
+  `missing_tiles=0`. The new key moves the i18n pins
+  with it: 1949 keys in total, 467 of them GPUI-only,
+  2816 statically named lookup keys and the dotted
+  inventory at 6814.
+  Still UNVERIFIED: the directory and report pages
+  against a native frame, GPU-window paint, live QR
+  pairing, and Windows and macOS.

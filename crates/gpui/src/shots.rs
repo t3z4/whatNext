@@ -3101,6 +3101,7 @@ mod driver {
                 | ShotKind::ChannelInfo
                 | ShotKind::ChannelAdmin => {
                     let load = channels::LoadState::Ready;
+                    let directory_load = channels::LoadState::Unavailable;
                     // The open channel stands on the demo
                     // entry and its last post, the same
                     // demo truth the followed list paints.
@@ -3143,7 +3144,7 @@ mod driver {
                         followed: &self.channel_entries,
                         followed_load: &load,
                         directory: &[],
-                        directory_load: &load,
+                        directory_load: &directory_load,
                         directory_categories: &[],
                         directory_has_more: false,
                         open_channel: if self.kind == ShotKind::Channels { None } else { open },

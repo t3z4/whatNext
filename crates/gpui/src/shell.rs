@@ -13631,6 +13631,7 @@ impl Shell {
         entries: &'a [channels::ChannelEntry],
         posts: &'a [channels::Post],
         load: &'a channels::LoadState,
+        directory_load: &'a channels::LoadState,
     ) -> channels::ChannelsProps<'a> {
         channels::ChannelsProps {
             theme,
@@ -13638,9 +13639,14 @@ impl Shell {
             state: &self.channels_state,
             followed: entries,
             followed_load: load,
-            // No directory fetch exists in this backend.
+            // No directory fetch exists in the backend
+            // contract, so the directory stands unavailable
+            // on its own state, never borrowed from the
+            // followed load: an empty list under Ready
+            // would read as a fetch that answered with
+            // nothing.
             directory: &[],
-            directory_load: load,
+            directory_load,
             directory_categories: &[],
             directory_has_more: false,
             open_channel: self
@@ -13682,8 +13688,15 @@ impl Shell {
             .map(|entry| self.channel_posts(entry))
             .unwrap_or_default();
         let load = channels::LoadState::Ready;
-        let props =
-            self.channels_props(theme, width.unwrap_or(channels::WIDTH), &entries, &posts, &load);
+        let directory_load = channels::LoadState::Unavailable;
+        let props = self.channels_props(
+            theme,
+            width.unwrap_or(channels::WIDTH),
+            &entries,
+            &posts,
+            &load,
+            &directory_load,
+        );
         channels::render(&props, cx, Self::on_channels_action).into_any_element()
     }
 
@@ -13704,7 +13717,9 @@ impl Shell {
             .map(|entry| self.channel_posts(entry))
             .unwrap_or_default();
         let load = channels::LoadState::Ready;
-        let props = self.channels_props(theme, channels::WIDTH, &entries, &posts, &load);
+        let directory_load = channels::LoadState::Unavailable;
+        let props =
+            self.channels_props(theme, channels::WIDTH, &entries, &posts, &load, &directory_load);
         channels::render_sheet(&props, cx, Self::on_channels_action).map(|sheet| {
             deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(sheet))
                 .with_priority(3)
@@ -14034,8 +14049,15 @@ impl Shell {
                 self.gallery_state = GalleryState::global();
                 self.go(Destination::Surface(Surface::Media), cx);
             }
-            ChannelsAction::RetryFollowed | ChannelsAction::RetryDirectory => {
-                self.refresh_lists(cx)
+            ChannelsAction::RetryFollowed => self.refresh_lists(cx),
+            // No directory fetch stands behind a retry: the
+            // contract carries no directory call, so a stray
+            // retry answers honestly instead of refreshing
+            // the followed list and reading as a directory
+            // fetch. The unavailable body paints no retry
+            // row, so this only settles a stray action.
+            ChannelsAction::RetryDirectory => {
+                self.unavailable("shell.action_channel_directory", cx)
             }
             ChannelsAction::RetryPosts | ChannelsAction::LoadOlderPosts => {
                 match self.channels_state.open_id.clone().and_then(|id| id.parse::<u32>().ok()) {
@@ -14069,9 +14091,9 @@ impl Shell {
             // backend contract: it carries no directory
             // fetch at all (the egui panel paints no Find
             // channels surface), so the directory stays
-            // the honest empty list and this row, which
-            // only paints with a next page, cannot be
-            // reached with data behind it.
+            // unavailable and this row, which only paints
+            // with a next page, cannot be reached with
+            // data behind it.
             ChannelsAction::LoadMoreDirectory => {
                 self.unavailable("shell.action_channel_directory", cx)
             }
