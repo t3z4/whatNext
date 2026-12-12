@@ -90,6 +90,12 @@ pub struct Chat {
     pub kind: ChatKind,
     /// Presence line for direct chats, member summary for groups.
     pub subtitle: String,
+    /// Someone is typing in this chat right now, from the
+    /// live typing event. Its own fact, never folded into
+    /// `subtitle`: the chat row and the conversation header
+    /// paint the localized typing line over the preview and
+    /// the presence line, and the presence survives under it.
+    pub typing: bool,
     /// The contact's About (text status), when a backend
     /// answer carried one. `None` means unknown or unset:
     /// presence in `subtitle` is never relabelled as About.
@@ -140,6 +146,7 @@ impl Chat {
             name: name.to_owned(),
             kind,
             subtitle: subtitle.to_owned(),
+            typing: false,
             about: None,
             avatar_seed: ((id.wrapping_mul(53)) % 251) as u8,
             photo: None,
@@ -2268,9 +2275,14 @@ impl DemoModel {
             .sum()
     }
 
+    /// Chats the Archived destination lists, counted by
+    /// that destination's own filter: a chat both archived
+    /// and locked belongs to the locked folder, so the
+    /// entry row never counts it and never stands for an
+    /// empty destination, the egui roster-count rule.
     #[must_use]
     pub fn archived_count(&self) -> usize {
-        self.chats.iter().filter(|chat| chat.archived).count()
+        self.chats.iter().filter(|chat| ChatFilter::Archived.matches(chat)).count()
     }
 
     // -- selection and per-chat transitions --------------------------------
@@ -3812,6 +3824,22 @@ mod tests {
         archived_channel.archived = true;
         assert!(ChatFilter::Archived.matches(&archived_channel));
         assert!(!ChatFilter::All.matches(&archived_channel));
+    }
+
+    #[test]
+    fn archived_count_counts_the_destination_not_the_locked_folder() {
+        // The count is the size of the list it labels:
+        // the archived demo chat counts while it stands
+        // in the destination and stops counting once it
+        // joins the locked folder, which owns it then.
+        let mut model = DemoModel::demo();
+        model.set_filter(ChatFilter::Archived);
+        assert_eq!(model.archived_count(), model.visible_chats().len());
+        assert!(model.set_locked(ChatId(6), true));
+        assert_eq!(model.archived_count(), 0);
+        assert!(model.visible_chats().is_empty());
+        assert!(model.set_locked(ChatId(6), false));
+        assert_eq!(model.archived_count(), 1);
     }
 
     #[test]

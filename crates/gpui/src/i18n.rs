@@ -4638,8 +4638,10 @@ mod tests {
         // search lane blocked rows name common.unblock
         // in their accessible labels at four sites.
         // 2824 at batch 32: the connect lane bug center
-        // disabled reason names its catalog key.
-        assert_eq!(checked, 2824, "statically named lookup keys scanned");
+        // disabled reason names its catalog key. 2826 at
+        // batch 33: the chat list typing line names its
+        // catalog key at the paint and description sites.
+        assert_eq!(checked, 2826, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16890,7 +16892,9 @@ mod tests {
         // common.unblock sites add four. 6823 at batch
         // 32: the connect lane bug center disabled
         // reason lookup and its catalog mapping row.
-        assert_eq!(checked, 6823, "key-shaped literal sites scanned");
+        // 6826 at batch 33: the chat list typing key at
+        // its paint, description and test sites.
+        assert_eq!(checked, 6826, "key-shaped literal sites scanned");
     }
 
     #[test]

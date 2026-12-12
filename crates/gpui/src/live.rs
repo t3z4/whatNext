@@ -872,6 +872,10 @@ struct ChatEntry {
     /// one arrives. The roster row carries no presence.
     presence: String,
     typing: bool,
+    /// When the standing typing mark goes stale: the
+    /// egui freshness window, so a lost stop event never
+    /// leaves the row typing forever.
+    typing_until: Option<std::time::Instant>,
     /// About fetch state: requested or answered. The answer
     /// itself is `chat.about`; an empty answer (unset or
     /// privacy-refused, indistinguishable on the wire)
@@ -893,8 +897,12 @@ struct ChatEntry {
 
 impl ChatEntry {
     fn refresh_subtitle(&mut self) {
-        self.chat.subtitle =
-            if self.typing { "typing...".to_owned() } else { self.presence.clone() };
+        // Typing stands as its own fact on the chat; the
+        // subtitle keeps the presence line under it, so the
+        // row and header can paint the localized typing
+        // line and fall back to presence when it stops.
+        self.chat.typing = self.typing;
+        self.chat.subtitle = self.presence.clone();
     }
 }
 
@@ -2646,6 +2654,26 @@ impl LiveBackend {
             }
             self.push_chat_upsert(&jid);
         }
+        // A typing mark past its freshness window lifts
+        // locally, the egui six-second rule: the stop
+        // event can be lost, the row cannot type forever.
+        let stale: Vec<String> = self
+            .chats
+            .iter()
+            .filter(|(_, entry)| {
+                entry.typing
+                    && entry.typing_until.is_some_and(|until| until <= std::time::Instant::now())
+            })
+            .map(|(jid, _)| jid.clone())
+            .collect();
+        for jid in stale {
+            if let Some(entry) = self.chats.get_mut(&jid) {
+                entry.typing = false;
+                entry.typing_until = None;
+                entry.refresh_subtitle();
+            }
+            self.push_chat_upsert(&jid);
+        }
         let mut applied = 0;
         loop {
             match self.events_rx.try_recv() {
@@ -3904,8 +3932,15 @@ impl LiveBackend {
             WireEvent::TypingReceived { chat_jid, typing } => {
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.typing = typing;
+                    entry.typing_until = typing
+                        .then(|| std::time::Instant::now() + std::time::Duration::from_secs(6));
                     entry.refresh_subtitle();
                 }
+                // The shell paints from its own model: the
+                // mark only shows once the upsert carries
+                // it there, the door every other chat fact
+                // takes.
+                self.push_chat_upsert(&chat_jid);
             }
             WireEvent::PresenceReceived { chat_jid, online, last_seen } => {
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
@@ -3918,6 +3953,7 @@ impl LiveBackend {
                     };
                     entry.refresh_subtitle();
                 }
+                self.push_chat_upsert(&chat_jid);
             }
             WireEvent::StatusReceived { status } => self.upsert_status(*status),
             WireEvent::StatusPosted { text, message_id } => {
@@ -6219,6 +6255,7 @@ impl LiveBackend {
         let favorite = previous.is_some_and(|entry| entry.chat.favorite);
         let presence = previous.map_or_else(String::new, |entry| entry.presence.clone());
         let typing = previous.is_some_and(|entry| entry.typing);
+        let typing_until = previous.and_then(|entry| entry.typing_until);
         // Identity details the roster row does not carry
         // survive its upserts: About, photo and their fetch
         // marks belong to the identity, not the roster row.
@@ -6248,6 +6285,7 @@ impl LiveBackend {
                     LiveChatKind::Broadcast => ChatKind::Broadcast,
                 },
                 subtitle: String::new(),
+                typing,
                 about,
                 avatar_seed: avatar_seed(&live.jid),
                 photo,
@@ -6273,6 +6311,7 @@ impl LiveBackend {
             mute_until,
             presence,
             typing,
+            typing_until,
             about_asked,
             avatar_asked,
             avatar_missing,
@@ -6311,6 +6350,7 @@ impl LiveBackend {
                         ChatKind::Direct
                     },
                     subtitle: String::new(),
+                    typing: false,
                     about: None,
                     avatar_seed: avatar_seed(&live.chat_jid),
                     photo: None,
@@ -6333,6 +6373,7 @@ impl LiveBackend {
                 mute_until: 0,
                 presence: String::new(),
                 typing: false,
+                typing_until: None,
                 about_asked: false,
                 avatar_asked: false,
                 avatar_missing: false,
@@ -8881,7 +8922,10 @@ impl BackendPort for LiveBackend {
     }
 
     fn archived_count(&self) -> usize {
-        self.chats.values().filter(|entry| entry.chat.archived).count()
+        // The Archived destination's own filter, as in
+        // the model: an archived chat in the locked
+        // folder is the folder's, never this count's.
+        self.chats.values().filter(|entry| ChatFilter::Archived.matches(&entry.chat)).count()
     }
 
     fn mark_read(&mut self, id: ChatId) -> BackendResult<()> {
@@ -13556,6 +13600,7 @@ impl BackendPort for LiveBackend {
                     name: self.settings.profile_name.clone(),
                     kind: ChatKind::Direct,
                     subtitle: String::new(),
+                    typing: false,
                     about: None,
                     avatar_seed: avatar_seed(&jid),
                     photo: self.settings.own_photo.clone(),
@@ -13578,6 +13623,7 @@ impl BackendPort for LiveBackend {
                 mute_until: 0,
                 presence: String::new(),
                 typing: false,
+                typing_until: None,
                 about_asked: false,
                 avatar_asked: false,
                 avatar_missing: false,
@@ -15082,8 +15128,10 @@ mod tests {
         });
         assert_eq!(live.chat(chat_id).unwrap().subtitle, "online");
         live.apply_wire_event(WireEvent::TypingReceived { chat_jid: DM.to_owned(), typing: true });
-        assert_eq!(live.chat(chat_id).unwrap().subtitle, "typing...");
+        assert!(live.chat(chat_id).unwrap().typing);
+        assert_eq!(live.chat(chat_id).unwrap().subtitle, "online");
         live.apply_wire_event(WireEvent::TypingReceived { chat_jid: DM.to_owned(), typing: false });
+        assert!(!live.chat(chat_id).unwrap().typing);
         assert_eq!(live.chat(chat_id).unwrap().subtitle, "online");
 
         live.apply_wire_event(WireEvent::FavoritesSync { chat_jids: vec![DM.to_owned()] });

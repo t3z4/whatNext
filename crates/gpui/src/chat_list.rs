@@ -661,6 +661,10 @@ struct RowData {
     /// whether it wears the read blue. A failed send wears the
     /// cancel icon instead of ticks.
     ticks: Option<(Icon, bool)>,
+    /// Someone is typing: the accent typing line replaces
+    /// the snippet outright, ahead of a standing draft,
+    /// with no ticks beside it (the egui row state rule).
+    typing: bool,
     /// A standing draft replaces the preview, native style.
     draft: Option<String>,
     time: String,
@@ -738,6 +742,7 @@ impl RowData {
             avatar_seed: chat.avatar_seed,
             preview,
             ticks,
+            typing: chat.typing,
             draft: (!draft.is_empty()).then(|| draft.to_owned()),
             time: time_label(chat.last_activity, model.now_minutes(), locale),
             unread: chat.unread_count,
@@ -863,7 +868,9 @@ fn chat_row<T: 'static>(
     let pickable = row.pickable();
     let channel = row.channel;
     let selected = row.selected;
-    let description = row.draft.as_deref().unwrap_or(&row.preview);
+    let typing_label = i18n::t("chats.typing", locale);
+    let description =
+        if row.typing { typing_label } else { row.draft.as_deref().unwrap_or(&row.preview) };
     // While Select chats stands the row is a checkable
     // pick, not an opener: its node carries the picked
     // state the check disc paints.
@@ -1051,7 +1058,12 @@ fn snippet_line<T: 'static>(
     // Relative, so the hover chevron can stand absolute
     // over the line's right end without raising it.
     let mut line = div().relative().flex().items_center().gap(px(theme.spacing.s1_5));
-    if let Some(draft) = &row.draft {
+    if row.typing {
+        line = line.child(
+            preview_text(theme, i18n::t("chats.typing", locale).to_owned())
+                .text_color(colors.accent.gpui()),
+        );
+    } else if let Some(draft) = &row.draft {
         line = line
             .child(
                 div()
@@ -1511,6 +1523,30 @@ mod tests {
     }
 
     #[test]
+    fn typing_stands_ahead_of_the_draft_and_preview() {
+        // The egui row state precedence: typing replaces
+        // the snippet outright, a standing draft waits
+        // under it, and the flag is the chat's own fact.
+        let mut model = DemoModel::demo();
+        model.set_draft(ChatId(3), "half typed");
+        let mut chat = model.chat(ChatId(3)).unwrap().clone();
+        chat.typing = true;
+        let row = RowData::from_chat(&model, &chat, Locale::Id, None, None, None);
+        assert!(row.typing);
+        assert_eq!(row.draft.as_deref(), Some("half typed"));
+        assert_eq!(i18n::t("chats.typing", Locale::Id), "sedang mengetik...");
+        let idle = RowData::from_chat(
+            &model,
+            model.chat(ChatId(3)).unwrap(),
+            Locale::En,
+            None,
+            None,
+            None,
+        );
+        assert!(!idle.typing);
+    }
+
+    #[test]
     fn archived_entry_only_on_the_plain_list() {
         let mut model = DemoModel::demo();
         assert!(show_archived_entry(&model));
@@ -1519,6 +1555,16 @@ mod tests {
         model.clear_search();
         model.set_filter(ChatFilter::Unread);
         assert!(!show_archived_entry(&model));
+        // The demo archived chat joins the locked folder:
+        // it leaves the Archived destination, so the entry
+        // row leaves with it instead of standing over an
+        // empty destination with a count of one.
+        model.set_filter(ChatFilter::All);
+        assert!(model.set_locked(ChatId(6), true));
+        assert_eq!(model.archived_count(), 0);
+        assert!(!show_archived_entry(&model));
+        model.set_filter(ChatFilter::Archived);
+        assert!(model.visible_chats().is_empty());
     }
 
     #[test]
