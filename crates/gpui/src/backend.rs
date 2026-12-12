@@ -39,7 +39,7 @@
 //! | status reply | wire `SendText` to the author's direct chat quoting the status under the broadcast (`QuotedRef.remote_jid`), minted id and `Sending` echo in that chat |
 //! | status viewers / tallies | broadcast `Receipt` read names a viewer of an own status, read-self marks the feed seen; other actors' `ReactionUpdate` on the broadcast feeds the own tally |
 //! | status new post | wire `StatusReceived` for an id the feed does not hold yet, `live` false for catch-up stamped before this connection; a redelivery, a media landing and a seen receipt are their own events, never a new post |
-//! | status forward / download | wire `ForwardMessage` / `DownloadMedia` from the broadcast address, dispatch only; both ride the session protocol cache, so a history-synced status answers the backend's own failure notice instead of a fabricated copy or file |
+//! | status forward / download | wire `ForwardMessage` / `DownloadMedia` from the broadcast address; the forward is dispatch only, the download settles as `StatusMediaSaved` / `StatusMediaDownloadFailed` named by status; both ride the session protocol cache, so a history-synced status answers the backend's own failure notice instead of a fabricated copy or file |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
 //! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
 //! | group create | wire `CreateGroup` over the picked direct chats, settled by the answering group upsert (the picked picture then rides `SetGroupPicture`), a wire `Error` settling it failed; the demo files the group at once |
@@ -447,6 +447,17 @@ pub enum BackendEvent {
     /// refused save must not retire a call start or a
     /// business editor standing beside it.
     MediaDownloadFailed { message_id: MessageId, message: String },
+    /// A status media download landed on disk (the
+    /// wire `MediaSaved` addressed to the broadcast),
+    /// named by status so the shell retires exactly
+    /// that save's in-flight mark; a broadcast save
+    /// never names a chat message.
+    StatusMediaSaved { status_id: StatusId, path: String },
+    /// A status media download failed (the wire
+    /// `MediaDownloadFailed` addressed to the
+    /// broadcast), named by status for the same
+    /// retirement, in the backend's words.
+    StatusMediaDownloadFailed { status_id: StatusId, message: String },
     /// A message's body was edited, by this shell's
     /// write confirmed back from the wire
     /// (`MessageEdited`) or by the sender on another
@@ -2705,8 +2716,8 @@ pub trait BackendPort {
     /// Downloads one photo or video status update to the
     /// downloads folder: wire `DownloadMedia` addressed
     /// to the broadcast, answered by
-    /// [`BackendEvent::MediaSaved`] or a
-    /// [`BackendEvent::MediaDownloadFailed`] notice in the
+    /// [`BackendEvent::StatusMediaSaved`] or a
+    /// [`BackendEvent::StatusMediaDownloadFailed`] notice in the
     /// backend's words (a history-synced status the
     /// session cache never held fails there, since the
     /// download contract carries no photo or video
@@ -4945,14 +4956,12 @@ impl BackendPort for DemoBackend {
                 (crate::model::MessageKind::Video, media.caption.trim().to_owned())
             }
             OutgoingMediaKind::Voice => unreachable!("voice sends file above"),
-            OutgoingMediaKind::Document | OutgoingMediaKind::Audio => (
-                crate::model::MessageKind::Document,
-                media
-                    .file_name
-                    .clone()
-                    .filter(|name| !name.trim().is_empty())
-                    .unwrap_or_else(|| media.caption.trim().to_owned()),
-            ),
+            // The caption is the body and the file name
+            // rides `document_name` below, the received
+            // message's split.
+            OutgoingMediaKind::Document | OutgoingMediaKind::Audio => {
+                (crate::model::MessageKind::Document, media.caption.trim().to_owned())
+            }
         };
         // The sent pixels paint the demo bubble at once,
         // the egui demo sticker's texture carry-over;
@@ -4961,12 +4970,24 @@ impl BackendPort for DemoBackend {
         // the moving picture, filed as the local source
         // the viewer plays, never as a fake poster.
         let is_video = kind == crate::model::MessageKind::Video;
+        // Only the image kinds paint their sent bytes;
+        // a document or audio file's bytes are the
+        // file itself, never a preview image, the live
+        // echo's rule.
         let bytes: Option<crate::model::PhotoBytes> =
-            (!is_video).then(|| std::sync::Arc::from(media.data.as_slice()));
+            matches!(media.kind, OutgoingMediaKind::Photo | OutgoingMediaKind::Sticker)
+                .then(|| std::sync::Arc::from(media.data.as_slice()));
         let id = self
             .model
             .send_typed_to(chat_id, kind, &body, bytes, media.view_once)
             .ok_or(BackendError::UnknownChat(chat_id))?;
+        if matches!(media.kind, OutgoingMediaKind::Document | OutgoingMediaKind::Audio) {
+            if let Some(message) = self.model.message_mut(id) {
+                message.document_name =
+                    media.file_name.clone().filter(|name| !name.trim().is_empty());
+                message.document_size_bytes = media.data.len() as u64;
+            }
+        }
         if is_video && !media.view_once {
             if let Some(message) = self.model.message_mut(id) {
                 message.video_secs = media.seconds;

@@ -2669,6 +2669,12 @@ pub struct Shell {
     /// retires only on its own `MediaSaved` or
     /// `MediaDownloadFailed`, or with the account.
     media_downloads: HashSet<MessageId>,
+    /// Status media saves in flight, by status: the
+    /// message downloads set's counterpart for the
+    /// status viewer's save, retired only on that
+    /// status's own saved or failed settlement, or
+    /// with the account.
+    status_downloads: HashSet<StatusId>,
     picker_state: PickerState,
     attach_state: media::AttachState,
     media_overlay: Option<MediaOverlay>,
@@ -3220,6 +3226,7 @@ impl Shell {
             business_delete: None,
             gallery_state: GalleryState::global(),
             media_downloads: HashSet::new(),
+            status_downloads: HashSet::new(),
             picker_state: PickerState::default(),
             attach_state: media::AttachState::default(),
             media_overlay: None,
@@ -3970,6 +3977,7 @@ impl Shell {
         self.business_delete = None;
         self.gallery_state = GalleryState::global();
         self.media_downloads.clear();
+        self.status_downloads.clear();
         self.picker_state = PickerState::default();
         self.attach_state = media::AttachState::default();
         self.media_overlay = None;
@@ -5028,6 +5036,7 @@ impl Shell {
                 }
                 BackendEvent::MediaSaved { message_id, path } => {
                     self.media_downloads.remove(&message_id);
+                    refresh_rows = true;
                     self.queue_notice(i18n::tf("shell.saved_to", self.locale, &[("path", &path)]));
                 }
                 BackendEvent::MediaDownloadFailed { message_id, message } => {
@@ -5038,6 +5047,19 @@ impl Shell {
                     // the save (a call start, a business
                     // editor) is this failure's to settle.
                     self.media_downloads.remove(&message_id);
+                    refresh_rows = true;
+                    self.queue_error_notice(message);
+                }
+                BackendEvent::StatusMediaSaved { status_id, path } => {
+                    self.status_downloads.remove(&status_id);
+                    self.queue_notice(i18n::tf("shell.saved_to", self.locale, &[("path", &path)]));
+                }
+                BackendEvent::StatusMediaDownloadFailed { status_id, message } => {
+                    // Retire exactly this status save's
+                    // mark and speak the wire's words as
+                    // the error notice, the message
+                    // download's settle.
+                    self.status_downloads.remove(&status_id);
                     self.queue_error_notice(message);
                 }
                 BackendEvent::MessageStarChanged { chat_id, .. }
@@ -5608,6 +5630,7 @@ impl Shell {
                 let id = row.message.id;
                 row.voice_speed = self.voice_speeds.get(&id).copied().unwrap_or_default();
                 row.voice_fetching = self.voice_fetching.contains(&id);
+                row.media_downloading = self.media_downloads.contains(&id);
                 row.poll_votes_open = self.poll_votes_open.contains(&id);
                 if let Some((playing_id, player)) = &self.voice_player {
                     if *playing_id == id {
@@ -9557,6 +9580,7 @@ impl Shell {
                 | ConversationAction::OpenVideo(_)
                 | ConversationAction::VoiceSpeed(_)
                 | ConversationAction::VoiceSeek(..)
+                | ConversationAction::DownloadMedia(_)
                 | ConversationAction::PollVote(..)
                 | ConversationAction::TogglePollVotes(_)
                 | ConversationAction::EventRsvp(..)
@@ -9591,6 +9615,7 @@ impl Shell {
             ConversationAction::OpenVideo(id) => self.open_video(id, cx),
             ConversationAction::VoiceSpeed(id) => self.cycle_voice_speed(id, cx),
             ConversationAction::VoiceSeek(id, fraction) => self.voice_seek(id, fraction, cx),
+            ConversationAction::DownloadMedia(id) => self.download_message_media(id, cx),
             ConversationAction::ScrollToBottom => {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
@@ -13797,22 +13822,38 @@ impl Shell {
                 }
             },
             StatusAction::Download { id } => {
-                let result = id
-                    .parse::<u32>()
-                    .map_err(|_| i18n::t("shell.status_unavailable", self.locale).to_owned())
-                    .and_then(|raw| {
-                        self.backend.download_status_media(StatusId(raw)).map_err(|e| e.to_string())
-                    });
-                match result {
-                    Ok(()) => {
-                        self.toast(
-                            ToastKind::Info,
-                            i18n::t("menu.downloading", self.locale),
-                            None,
-                            cx,
-                        );
+                // A save already in flight for this
+                // status dispatches nothing a second
+                // time, the message download's dedupe;
+                // the mark arms only once the command
+                // actually left, because it retires
+                // only in that status's own saved or
+                // failed settlement.
+                let parsed = id.parse::<u32>().map(StatusId);
+                if parsed.as_ref().is_ok_and(|status_id| self.status_downloads.contains(status_id))
+                {
+                    cx.notify();
+                } else {
+                    let result = parsed
+                        .map_err(|_| i18n::t("shell.status_unavailable", self.locale).to_owned())
+                        .and_then(|status_id| {
+                            self.backend
+                                .download_status_media(status_id)
+                                .map(|()| status_id)
+                                .map_err(|e| e.to_string())
+                        });
+                    match result {
+                        Ok(status_id) => {
+                            self.status_downloads.insert(status_id);
+                            self.toast(
+                                ToastKind::Info,
+                                i18n::t("menu.downloading", self.locale),
+                                None,
+                                cx,
+                            );
+                        }
+                        Err(message) => self.toast(ToastKind::Info, message, None, cx),
                     }
-                    Err(message) => self.toast(ToastKind::Info, message, None, cx),
                 }
             }
             _ => self.unavailable("shell.action_status", cx),
@@ -17338,6 +17379,9 @@ impl Shell {
         match self.backend.download_media(id) {
             Ok(()) => {
                 self.media_downloads.insert(id);
+                // The chip dims on the standing save at
+                // once, the egui spinning chip.
+                self.refresh_rows(RowsRefresh::Remeasure);
                 self.toast(ToastKind::Info, i18n::t("menu.downloading", self.locale), None, cx);
             }
             Err(error) => {
@@ -26246,6 +26290,11 @@ impl Shell {
     /// The camera capture dialog over the conversation,
     /// in the dialog layer: the live preview from the
     /// capture session, Take photo to stage the frame.
+    /// A scrim click closes without staging, the egui
+    /// dialog's backdrop rule beside Cancel and Escape:
+    /// a release outside the panel, never a press
+    /// inside it, so reaching for Take photo can never
+    /// dismiss the dialog under the pointer.
     fn camera_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let capture = self.camera_capture.as_ref()?;
         let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
@@ -26268,7 +26317,17 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .bg(theme.colors.modal_backdrop.gpui())
-                    .child(media::render_camera(&props, cx, Self::on_media_action)),
+                    .child(
+                        div()
+                            .id("camera-capture-panel")
+                            .child(media::render_camera(&props, cx, Self::on_media_action))
+                            .on_mouse_up_out(
+                                MouseButton::Left,
+                                cx.listener(|shell, _event, _window, cx| {
+                                    shell.close_camera(cx);
+                                }),
+                            ),
+                    ),
             )
             .with_priority(3)
             .into_any_element(),

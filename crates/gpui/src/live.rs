@@ -2623,6 +2623,8 @@ impl LiveBackend {
                         display_body: None,
                         mention_spans: Vec::new(),
                         document_name: None,
+                        document_size_bytes: 0,
+                        document_page_count: None,
                         event: None,
                         link_preview: None,
                         notice: None,
@@ -5549,8 +5551,19 @@ impl LiveBackend {
                 self.pending.push(PortEvent::ContactLookupFailed(message));
             }
             WireEvent::MediaSaved { chat_jid, message_id, path } => {
-                let id = self.ids().message(&chat_jid, &message_id);
-                self.pending.push(PortEvent::MediaSaved { message_id: id, path });
+                // A save addressed to the broadcast names
+                // a status, never a chat message: the
+                // settlement carries the status id the
+                // shell's dedupe mark stands on, the
+                // broadcast routing every other status
+                // answer takes.
+                if chat_jid == STATUS_BROADCAST_JID {
+                    let status_id = self.ids().status(&message_id);
+                    self.pending.push(PortEvent::StatusMediaSaved { status_id, path });
+                } else {
+                    let id = self.ids().message(&chat_jid, &message_id);
+                    self.pending.push(PortEvent::MediaSaved { message_id: id, path });
+                }
             }
             WireEvent::VoiceBytes { chat_jid, message_id, bytes } => {
                 // Bytes travel in memory only, straight
@@ -5582,8 +5595,13 @@ impl LiveBackend {
             }
             WireEvent::MediaDownloadFailed { chat_jid, message_id, message } => {
                 self.last_error = Some(message.clone());
-                let id = self.ids().message(&chat_jid, &message_id);
-                self.pending.push(PortEvent::MediaDownloadFailed { message_id: id, message });
+                if chat_jid == STATUS_BROADCAST_JID {
+                    let status_id = self.ids().status(&message_id);
+                    self.pending.push(PortEvent::StatusMediaDownloadFailed { status_id, message });
+                } else {
+                    let id = self.ids().message(&chat_jid, &message_id);
+                    self.pending.push(PortEvent::MediaDownloadFailed { message_id: id, message });
+                }
             }
             WireEvent::BusinessProfileFetched { chat_jid, profile } => {
                 self.business_profile_fetching.remove(&chat_jid);
@@ -6621,6 +6639,17 @@ impl LiveBackend {
         } else {
             wire_thumbnail(&live)
         };
+        // The document card's announced size rides the
+        // wire media size for the document and audio
+        // file kinds, the two the card paints.
+        let document_size_bytes = match &live.kind {
+            LiveMessageKind::Media {
+                media: MediaKind::Document | MediaKind::Audio,
+                size_bytes,
+                ..
+            } => *size_bytes,
+            _ => 0,
+        };
         let voice_secs = match &live.kind {
             LiveMessageKind::Media {
                 media: MediaKind::Voice | MediaKind::Audio, seconds, ..
@@ -6806,6 +6835,8 @@ impl LiveBackend {
             display_body,
             mention_spans,
             document_name: live.document_name.clone(),
+            document_size_bytes,
+            document_page_count: live.document_page_count,
             sent_at: minutes(live.timestamp),
             status: delivery_status(live.delivery, live.from_me),
             starred: live.starred,
@@ -8948,6 +8979,8 @@ impl LiveBackend {
             display_body: None,
             mention_spans: Vec::new(),
             document_name: None,
+            document_size_bytes: 0,
+            document_page_count: None,
             event: None,
             link_preview: None,
             notice: None,
@@ -9659,6 +9692,8 @@ impl BackendPort for LiveBackend {
             display_body: None,
             mention_spans: Vec::new(),
             document_name: None,
+            document_size_bytes: 0,
+            document_page_count: None,
             event: None,
             link_preview: None,
             notice: None,
@@ -10156,18 +10191,16 @@ impl BackendPort for LiveBackend {
             OutgoingMediaKind::Sticker => {
                 (MediaKind::Sticker, false, MessageKind::Image, String::new())
             }
-            OutgoingMediaKind::Document => (
-                MediaKind::Document,
-                false,
-                MessageKind::Document,
-                media.file_name.clone().unwrap_or_default(),
-            ),
-            OutgoingMediaKind::Audio => (
-                MediaKind::Audio,
-                false,
-                MessageKind::Document,
-                media.file_name.clone().unwrap_or_default(),
-            ),
+            // A document or audio file's caption is its
+            // body and its file name rides
+            // `document_name`, the received message's
+            // split; the echo stamps both below.
+            OutgoingMediaKind::Document => {
+                (MediaKind::Document, false, MessageKind::Document, media.caption.trim().to_owned())
+            }
+            OutgoingMediaKind::Audio => {
+                (MediaKind::Audio, false, MessageKind::Document, media.caption.trim().to_owned())
+            }
             // A recorded note: the voice kind with the
             // Opus mime the shell states, no caption and
             // no file name, the egui recording send.
@@ -10232,6 +10265,17 @@ impl BackendPort for LiveBackend {
             }
             if let Some(meta) = self.message_meta.get_mut(&key) {
                 meta.is_video = true;
+            }
+        }
+        if matches!(media.kind, OutgoingMediaKind::Document | OutgoingMediaKind::Audio) {
+            // The echo card states the file it sent:
+            // its name and honest size at once, the
+            // received card's sub-line.
+            let key = (jid.clone(), self.ids().message_wire[&echo].1.clone());
+            if let Some(message) = self.messages.get_mut(&key) {
+                message.document_name =
+                    media.file_name.clone().filter(|name| !name.trim().is_empty());
+                message.document_size_bytes = media.data.len() as u64;
             }
         }
         if media.kind == OutgoingMediaKind::Voice {
@@ -10901,6 +10945,8 @@ impl BackendPort for LiveBackend {
                         display_body: None,
                         mention_spans: Vec::new(),
                         document_name: None,
+                        document_size_bytes: 0,
+                        document_page_count: None,
                         event: None,
                         link_preview: None,
                         notice: None,
@@ -16682,6 +16728,31 @@ mod tests {
             PortEvent::MediaDownloadFailed { message_id, message }
                 if *message_id == seeded_id && message == "gone"
         )));
+        // A save settled at the broadcast address names
+        // its status, never a chat message, so the
+        // shell retires the status save's own mark.
+        live.apply_wire_event(WireEvent::MediaSaved {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "st-save".to_owned(),
+            path: "/tmp/status.jpg".to_owned(),
+        });
+        let events = live.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::StatusMediaSaved { path, .. } if path == "/tmp/status.jpg"
+        )));
+        assert!(!events.iter().any(|event| matches!(event, PortEvent::MediaSaved { .. })));
+        live.apply_wire_event(WireEvent::MediaDownloadFailed {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "st-save".to_owned(),
+            message: "expired".to_owned(),
+        });
+        let events = live.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::StatusMediaDownloadFailed { message, .. } if message == "expired"
+        )));
+        assert!(!events.iter().any(|event| matches!(event, PortEvent::MediaDownloadFailed { .. })));
     }
 
     #[test]

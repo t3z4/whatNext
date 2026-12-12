@@ -294,6 +294,8 @@ mod tests {
             display_body: None,
             mention_spans: Vec::new(),
             document_name: None,
+            document_size_bytes: 0,
+            document_page_count: None,
             event: None,
             link_preview: None,
             notice: None,
