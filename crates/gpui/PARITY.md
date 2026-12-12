@@ -12577,3 +12577,34 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 41 labels lane (branch `feat/gpui-labels41`
+  over batch 40 `134d914`), the own business profile
+  editor contact validation audited against the egui
+  state. One real defect settled: the profile draft
+  validated its email and websites through the
+  link-opener rules (`email_target` and
+  `website_target`), which only decide whether a
+  remote profile's stated contact may open, so the
+  editor saved addresses the egui editor refuses
+  before anything is sent: a domain with a doubled or
+  edge dot, a website host with no dot, and an empty
+  host behind a stated scheme all dispatched in the
+  profile delta. The egui editor rules (`valid_email`
+  and `valid_website`) now stand whole beside the
+  opener rules, the profile draft and the catalog
+  item link validate through them, and a remote
+  profile's stated contact still opens exactly as
+  before. The standing profile and catalog editor
+  tests lock the refused shapes, and the i18n dotted
+  pin moves to 7355 for the three refusal key sites
+  the tests name. Gate on the lane box
+  (folk-labels38, endless-salmon-74692, rust large
+  aarch64, https clone reset to `134d914` plus the
+  lane patch, paused after): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean, 968 gpui-app tests passed (0
+  failed, 2 ignored doc tests). Still UNVERIFIED: a
+  live own business profile save against a real
+  account, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS.
