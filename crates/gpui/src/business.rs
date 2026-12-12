@@ -28,7 +28,10 @@
 //! labels); the pages the egui shell has not sliced yet (away
 //! and greeting messages, the cart, the orders list, payments)
 //! follow the native WhatsApp Business pages row for row, no
-//! invented rows. Payments has no contract command in this
+//! invented rows. Every painted string resolves through the
+//! catalog in the shell locale: egui keys where they carry
+//! the line, GPUI-only keys (English the standing paint,
+//! Indonesian authored in the catalogs' style) for the rest. Payments has no contract command in this
 //! client, so while it stands unavailable or loading the page
 //! paints only that state, never method or history sections
 //! over empty lists; the native sections paint only when a
@@ -175,22 +178,31 @@ impl BusinessPage {
         }
     }
 
-    /// Header title in `locale` where the catalog
-    /// already carries the page name; the rest keep
-    /// their English source title.
+    /// Header title in `locale`, every page through the
+    /// catalog: the egui keys where they carry the page
+    /// name, GPUI-only keys for the pages egui never
+    /// sliced.
     #[must_use]
     pub fn title_in(self, locale: Locale) -> &'static str {
         match self {
             Self::Tools => text("business.tools", locale, self.title()),
+            Self::Profile => text("business.profile_page", locale, self.title()),
             Self::Hours => text("business.hours", locale, self.title()),
             Self::Catalog | Self::ProductDetail => {
                 text("business.catalog_title", locale, self.title())
             }
+            Self::CatalogItemEditor => text("business.catalog_add_item", locale, self.title()),
+            Self::Cart => text("business.cart_title", locale, self.title()),
+            Self::Orders => text("business.orders_title", locale, self.title()),
             Self::OrderDetail => text("business.order_details", locale, self.title()),
+            Self::AwayMessage => text("business.away_title", locale, self.title()),
+            Self::GreetingMessage => text("business.greeting_title", locale, self.title()),
+            Self::QuickReplies => text("business.quick_replies_title", locale, self.title()),
+            Self::QuickReplyEditor => text("business.quick_reply_add", locale, self.title()),
             Self::Labels => text("labels.title", locale, self.title()),
             Self::LabelEditor => text("labels.new", locale, self.title()),
             Self::ListsCreate => text("lists.create_title", locale, self.title()),
-            other => other.title(),
+            Self::Payments => text("shell.action_payments", locale, self.title()),
         }
     }
 
@@ -1036,13 +1048,15 @@ impl AwaySchedule {
     /// Every choice, native order.
     pub const ALL: [Self; 3] = [Self::Always, Self::Custom, Self::OutsideBusinessHours];
 
-    /// The row label.
+    /// The row label in `locale`.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label_in(self, locale: Locale) -> &'static str {
         match self {
-            Self::Always => "Always send",
-            Self::Custom => "Custom schedule",
-            Self::OutsideBusinessHours => "Outside business hours",
+            Self::Always => text("business.schedule_always", locale, "Always send"),
+            Self::Custom => text("business.schedule_custom", locale, "Custom schedule"),
+            Self::OutsideBusinessHours => {
+                text("business.schedule_outside_hours", locale, "Outside business hours")
+            }
         }
     }
 }
@@ -1067,14 +1081,22 @@ impl Recipients {
     pub const ALL: [Self; 4] =
         [Self::Everyone, Self::NotInAddressBook, Self::EveryoneExcept, Self::OnlySendTo];
 
-    /// The row label.
+    /// The row label in `locale`.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label_in(self, locale: Locale) -> &'static str {
         match self {
-            Self::Everyone => "Everyone",
-            Self::NotInAddressBook => "Everyone not in address book",
-            Self::EveryoneExcept => "Everyone except\u{2026}",
-            Self::OnlySendTo => "Only send to\u{2026}",
+            Self::Everyone => text("profile.everyone", locale, "Everyone"),
+            Self::NotInAddressBook => text(
+                "business.recipients_not_in_address_book",
+                locale,
+                "Everyone not in address book",
+            ),
+            Self::EveryoneExcept => {
+                text("business.recipients_everyone_except", locale, "Everyone except\u{2026}")
+            }
+            Self::OnlySendTo => {
+                text("business.recipients_only_send_to", locale, "Only send to\u{2026}")
+            }
         }
     }
 
@@ -1168,20 +1190,21 @@ impl QuickReplyDraft {
         }
     }
 
-    /// Why the draft cannot save yet, in user words; `None`
-    /// when it can. The shortcut is typed after `/`, so a
-    /// slash or a space inside it can never trigger.
+    /// Why the draft cannot save yet, as a catalog key
+    /// [`validation_error_text`] resolves; `None` when it
+    /// can. The shortcut is typed after `/`, so a slash
+    /// or a space inside it can never trigger.
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.message.trim().is_empty() {
-            return Some("Enter a message.");
+            return Some("business.quick_reply_message_required");
         }
         let shortcut = self.shortcut.trim();
         if shortcut.is_empty() {
-            return Some("Enter a shortcut.");
+            return Some("business.quick_reply_shortcut_required");
         }
         if shortcut.chars().any(|c| c == '/' || c.is_whitespace()) {
-            return Some("Shortcuts can't contain spaces or slashes.");
+            return Some("business.quick_reply_shortcut_invalid");
         }
         None
     }
@@ -1299,7 +1322,7 @@ pub fn label_error_text(key: &str, locale: Locale) -> &'static str {
     }
 }
 
-/// One profile or hours validation key in `locale`;
+/// One business validation key in `locale`;
 /// the drafts answer catalog keys, the label editor's
 /// discipline, so the refusal paints in the shell
 /// locale instead of its English source.
@@ -1324,6 +1347,23 @@ pub fn validation_error_text(key: &'static str, locale: Locale) -> &'static str 
             locale,
             "Opening hours need times as HH:MM, for example 09:00 and 17:00.",
         ),
+        "business.quick_reply_message_required" => {
+            text("business.quick_reply_message_required", locale, "Enter a message.")
+        }
+        "business.quick_reply_shortcut_required" => {
+            text("business.quick_reply_shortcut_required", locale, "Enter a shortcut.")
+        }
+        "business.quick_reply_shortcut_invalid" => text(
+            "business.quick_reply_shortcut_invalid",
+            locale,
+            "Shortcuts can't contain spaces or slashes.",
+        ),
+        "business.item_name_required" => {
+            text("business.item_name_required", locale, "Enter an item name.")
+        }
+        "business.item_price_required" => {
+            text("business.item_price_required", locale, "Enter a price.")
+        }
         other => other,
     }
 }
@@ -1792,15 +1832,16 @@ pub struct ProductDraft {
 }
 
 impl ProductDraft {
-    /// Why the draft cannot save yet; `None` when it can.
-    /// The native form requires a name and a price.
+    /// Why the draft cannot save yet, as a catalog key
+    /// [`validation_error_text`] resolves; `None` when it
+    /// can. The native form requires a name and a price.
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.name.trim().is_empty() {
-            return Some("Enter an item name.");
+            return Some("business.item_name_required");
         }
         if self.price.trim().is_empty() {
-            return Some("Enter a price.");
+            return Some("business.item_price_required");
         }
         None
     }
@@ -2927,7 +2968,12 @@ fn failed_state<T: 'static>(
         .flex_1()
         .flex()
         .flex_col()
-        .child(empty_state(theme, icon, title, "Check your connection and try again."))
+        .child(empty_state(
+            theme,
+            icon,
+            title,
+            text("business.check_connection", locale, "Check your connection and try again."),
+        ))
         .child(div().flex().justify_center().pb(px(theme.spacing.s6)).child(pill_button(
             theme,
             "business-retry",
@@ -3021,7 +3067,7 @@ fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div
         notes.push(text("business.out_of_stock", locale, "Out of stock"));
     }
     if own && product.hidden {
-        notes.push("Hidden");
+        notes.push(text("business.catalog_hidden", locale, "Hidden"));
     }
     for note in notes {
         line = line
@@ -3119,9 +3165,11 @@ fn header<T: 'static>(
         }
         BusinessPage::ListsCreate => text("lists.create_title", props.locale, "Create new list"),
         BusinessPage::QuickReplyEditor if props.state.quick_reply_draft.id.is_some() => {
-            "Edit quick reply"
+            text("business.quick_reply_edit", props.locale, "Edit quick reply")
         }
-        BusinessPage::CatalogItemEditor if props.state.product_draft.id.is_some() => "Edit item",
+        BusinessPage::CatalogItemEditor if props.state.product_draft.id.is_some() => {
+            text("business.catalog_edit_item", props.locale, "Edit item")
+        }
         BusinessPage::Profile if props.own => {
             text("business.own_title", props.locale, "Business information")
         }
@@ -3159,7 +3207,7 @@ fn header<T: 'static>(
                 div()
                     .id("business-cart-open")
                     .role(Role::Button)
-                    .aria_label("Cart")
+                    .aria_label(text("business.cart_title", props.locale, "Cart"))
                     .size(px(theme.layout.hit_target_min))
                     .flex_none()
                     .relative()
@@ -3326,7 +3374,6 @@ fn finish<T: 'static>(
 struct ToolEntry {
     page: BusinessPage,
     icon: Icon,
-    title: &'static str,
     subtitle: &'static str,
 }
 
@@ -3337,49 +3384,41 @@ const TOOLS: &[ToolEntry] = &[
     ToolEntry {
         page: BusinessPage::Profile,
         icon: Icon::Storefront,
-        title: "Business profile",
         subtitle: "Address, hours, email, websites",
     },
     ToolEntry {
         page: BusinessPage::Catalog,
         icon: Icon::GridView,
-        title: "Catalog",
         subtitle: "Showcase products and services",
     },
     ToolEntry {
         page: BusinessPage::AwayMessage,
         icon: Icon::Schedule,
-        title: "Away message",
         subtitle: "Reply automatically when you're away",
     },
     ToolEntry {
         page: BusinessPage::GreetingMessage,
         icon: Icon::Chat,
-        title: "Greeting message",
         subtitle: "Welcome new customers automatically",
     },
     ToolEntry {
         page: BusinessPage::QuickReplies,
         icon: Icon::Reply,
-        title: "Quick replies",
         subtitle: "Reuse frequent messages",
     },
     ToolEntry {
         page: BusinessPage::Labels,
         icon: Icon::Label,
-        title: "Labels",
         subtitle: "Organize chats and customers",
     },
     ToolEntry {
         page: BusinessPage::Orders,
         icon: Icon::Receipt,
-        title: "Orders",
         subtitle: "Track orders from your catalog",
     },
     ToolEntry {
         page: BusinessPage::Payments,
         icon: Icon::Bolt,
-        title: "Payments",
         subtitle: "Payment methods and history",
     },
 ];
@@ -3413,30 +3452,45 @@ fn tools_body<T: 'static>(
             // The payments row states its standing instead
             // of promising methods and history nobody can
             // fetch while payments stand unavailable.
-            let subtitle = if entry.page == BusinessPage::Labels {
-                text("business.labels_subtitle", props.locale, entry.subtitle).to_owned()
-            } else if entry.page == BusinessPage::Payments {
-                match props.payments {
-                    PaymentsAvailability::Available => entry.subtitle.to_owned(),
-                    PaymentsAvailability::Loading => "Checking availability".to_owned(),
-                    PaymentsAvailability::Unavailable(reason) => reason.clone(),
+            let subtitle = match entry.page {
+                BusinessPage::Profile => {
+                    text("business.profile_caption", props.locale, entry.subtitle).to_owned()
                 }
-            } else {
-                entry.subtitle.to_owned()
+                BusinessPage::Catalog => {
+                    text("business.tools_catalog_caption", props.locale, entry.subtitle).to_owned()
+                }
+                BusinessPage::AwayMessage => {
+                    text("business.away_caption", props.locale, entry.subtitle).to_owned()
+                }
+                BusinessPage::GreetingMessage => {
+                    text("business.greeting_caption", props.locale, entry.subtitle).to_owned()
+                }
+                BusinessPage::QuickReplies => {
+                    text("business.quick_replies_caption", props.locale, entry.subtitle).to_owned()
+                }
+                BusinessPage::Labels => {
+                    text("business.labels_subtitle", props.locale, entry.subtitle).to_owned()
+                }
+                BusinessPage::Orders => {
+                    text("business.orders_caption", props.locale, entry.subtitle).to_owned()
+                }
+                BusinessPage::Payments => match props.payments {
+                    PaymentsAvailability::Available => {
+                        text("business.payments_caption", props.locale, entry.subtitle).to_owned()
+                    }
+                    PaymentsAvailability::Loading => {
+                        text("business.payments_checking", props.locale, "Checking availability")
+                            .to_owned()
+                    }
+                    PaymentsAvailability::Unavailable(reason) => reason.clone(),
+                },
+                _ => entry.subtitle.to_owned(),
             };
             nav_row(
                 theme,
                 ("business-tool", index),
                 entry.icon,
-                match entry.page {
-                    BusinessPage::Labels => {
-                        text("labels.title", props.locale, entry.title).to_owned()
-                    }
-                    BusinessPage::Catalog => {
-                        text("business.catalog_title", props.locale, entry.title).to_owned()
-                    }
-                    _ => entry.title.to_owned(),
-                },
+                entry.page.title_in(props.locale).to_owned(),
                 Some(subtitle),
                 true,
                 BusinessAction::OpenPage(entry.page),
@@ -3624,7 +3678,7 @@ fn catalog_body<T: 'static>(
                 theme,
                 "business-catalog-search",
                 &search_query,
-                "Search catalog",
+                text("business.catalog_search", locale, "Search catalog"),
                 FieldId::CatalogSearch,
                 SearchTarget::Catalog,
                 weak,
@@ -3638,7 +3692,7 @@ fn catalog_body<T: 'static>(
                 theme,
                 "business-catalog-add",
                 Icon::Plus,
-                "Add new item".to_owned(),
+                text("business.catalog_add_item", locale, "Add new item").to_owned(),
                 None,
                 true,
                 BusinessAction::EditCatalogItem(None),
@@ -3673,9 +3727,13 @@ fn catalog_body<T: 'static>(
                 empty_state(
                     theme,
                     Icon::GridView,
-                    "No catalog items",
+                    text("business.catalog_empty_title", locale, "No catalog items"),
                     if own {
-                        "Add items to showcase your products and services."
+                        text(
+                            "business.catalog_add_caption",
+                            locale,
+                            "Add items to showcase your products and services.",
+                        )
                     } else {
                         text(
                             "business.catalog_empty",
@@ -3811,7 +3869,7 @@ fn catalog_body<T: 'static>(
                 theme,
                 Icon::Search,
                 text("search.no_results", locale, "No results"),
-                "No catalog items match your search.",
+                text("business.catalog_no_match", locale, "No catalog items match your search."),
             )
             .into_any_element()
         }));
@@ -3861,8 +3919,12 @@ fn product_detail_body<T: 'static>(
         return div().flex().flex_col().child(empty_state(
             theme,
             Icon::GridView,
-            "Item unavailable",
-            "This catalog item is no longer available.",
+            text("business.catalog_item_unavailable", props.locale, "Item unavailable"),
+            text(
+                "business.catalog_item_unavailable_caption",
+                props.locale,
+                "This catalog item is no longer available.",
+            ),
         ));
     };
     let size = (props.width - theme.spacing.s4 * 2.0).clamp(0.0, PRODUCT_IMAGE_MAX);
@@ -3919,7 +3981,11 @@ fn product_detail_body<T: 'static>(
         ));
     }
     if props.own && product.hidden {
-        body = body.child(prose(theme, "Hidden from customers".to_owned()));
+        body = body.child(prose(
+            theme,
+            text("business.catalog_hidden_customers", props.locale, "Hidden from customers")
+                .to_owned(),
+        ));
     }
     if let Some(description) =
         product.description.as_deref().map(str::trim).filter(|d| !d.is_empty())
@@ -3948,7 +4014,7 @@ fn product_detail_body<T: 'static>(
         body = body.child(div().flex().justify_center().child(pill_button(
             theme,
             "business-product-edit",
-            "Edit item".to_owned(),
+            text("business.catalog_edit_item", props.locale, "Edit item").to_owned(),
             true,
             BusinessAction::EditCatalogItem(Some(product.id.clone())),
             weak,
@@ -3963,7 +4029,8 @@ fn product_detail_body<T: 'static>(
                 .child(pill_button(
                     theme,
                     "business-product-message",
-                    "Message business".to_owned(),
+                    text("business.catalog_message_business", props.locale, "Message business")
+                        .to_owned(),
                     true,
                     BusinessAction::MessageBusiness(product.id.clone()),
                     weak,
@@ -4003,9 +4070,9 @@ fn catalog_item_editor_body<T: 'static>(
         .child(form_field(
             theme,
             "business-item-name",
-            "Item name",
+            text("business.catalog_item_name", props.locale, "Item name"),
             &draft.name,
-            "Item name",
+            text("business.catalog_item_name", props.locale, "Item name"),
             FieldId::ProductName,
             focused,
             weak,
@@ -4014,9 +4081,9 @@ fn catalog_item_editor_body<T: 'static>(
         .child(form_field(
             theme,
             "business-item-price",
-            "Price",
+            text("business.catalog_item_price", props.locale, "Price"),
             &draft.price,
-            "Price",
+            text("business.catalog_item_price", props.locale, "Price"),
             FieldId::ProductPrice,
             focused,
             weak,
@@ -4027,7 +4094,11 @@ fn catalog_item_editor_body<T: 'static>(
             "business-item-description",
             text("business.description", props.locale, "Description"),
             &draft.description,
-            "Description (optional)",
+            text(
+                "business.catalog_item_description_optional",
+                props.locale,
+                "Description (optional)",
+            ),
             FieldId::ProductDescription,
             focused,
             weak,
@@ -4038,7 +4109,7 @@ fn catalog_item_editor_body<T: 'static>(
             "business-item-link",
             text("event.link", props.locale, "Link"),
             &draft.link,
-            "Link (optional)",
+            text("business.catalog_item_link_optional", props.locale, "Link (optional)"),
             FieldId::ProductLink,
             focused,
             weak,
@@ -4047,9 +4118,9 @@ fn catalog_item_editor_body<T: 'static>(
         .child(form_field(
             theme,
             "business-item-code",
-            "Item code",
+            text("business.catalog_item_code", props.locale, "Item code"),
             &draft.item_code,
-            "Item code (optional)",
+            text("business.catalog_item_code_optional", props.locale, "Item code (optional)"),
             FieldId::ProductCode,
             focused,
             weak,
@@ -4058,15 +4129,21 @@ fn catalog_item_editor_body<T: 'static>(
     body = body.child(toggle_row(
         theme,
         "business-item-hidden",
-        "Hide item",
-        Some("Hidden items don't show in your catalog"),
+        text("business.catalog_hide_item", props.locale, "Hide item"),
+        Some(text(
+            "business.catalog_hide_item_caption",
+            props.locale,
+            "Hidden items don't show in your catalog",
+        )),
         draft.hidden,
         BusinessAction::ToggleProductHidden,
         weak,
         on_action,
     ));
-    let error =
-        draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
+    let error = draft
+        .validation_error()
+        .map(|key| validation_error_text(key, props.locale).to_owned())
+        .or_else(|| props.state.save_failed.clone());
     let can_save = draft.validation_error().is_none() && !props.state.saving;
     body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
         pill_button(
@@ -4087,7 +4164,7 @@ fn catalog_item_editor_body<T: 'static>(
         body = body.child(div().flex().justify_center().child(text_button(
             theme,
             "business-item-delete",
-            "Delete item",
+            text("business.catalog_item_delete", props.locale, "Delete item"),
             true,
             BusinessAction::DeleteCatalogItem,
             weak,
@@ -4105,6 +4182,7 @@ fn catalog_item_editor_body<T: 'static>(
 /// removes the line, the native floor.
 fn quantity_stepper<T: 'static>(
     theme: Theme,
+    locale: Locale,
     index: usize,
     product_id: &str,
     quantity: u32,
@@ -4125,7 +4203,7 @@ fn quantity_stepper<T: 'static>(
             theme,
             ("business-cart-minus", index),
             Icon::Minus,
-            "Remove one",
+            text("business.quantity_remove_one", locale, "Remove one"),
             BusinessAction::SetCartQuantity {
                 product_id: product_id.to_owned(),
                 quantity: quantity.saturating_sub(1),
@@ -4146,7 +4224,7 @@ fn quantity_stepper<T: 'static>(
             theme,
             ("business-cart-plus", index),
             Icon::Plus,
-            "Add one",
+            text("business.quantity_add_one", locale, "Add one"),
             BusinessAction::SetCartQuantity {
                 product_id: product_id.to_owned(),
                 quantity: quantity.saturating_add(1),
@@ -4171,7 +4249,7 @@ fn cart_row<T: 'static>(
     let colors = theme.colors;
     let product = &line.product;
     let currency = product.price_currency.as_deref().unwrap_or_default();
-    let mut text = div()
+    let mut column = div()
         .flex_1()
         .flex()
         .flex_col()
@@ -4186,7 +4264,7 @@ fn cart_row<T: 'static>(
         )
         .child(price_line(theme, locale, product, false));
     if let Some(total) = line.line_total_1000() {
-        text = text.child(
+        column = column.child(
             div()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
@@ -4200,13 +4278,13 @@ fn cart_row<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .child(product_image(theme, product, PRODUCT_THUMB))
-        .child(text)
-        .child(quantity_stepper(theme, index, &product.id, line.quantity, weak, on_action))
+        .child(column)
+        .child(quantity_stepper(theme, locale, index, &product.id, line.quantity, weak, on_action))
         .child(icon_button(
             theme,
             ("business-cart-remove", index),
             Icon::X,
-            "Remove item",
+            text("business.remove_item", locale, "Remove item"),
             BusinessAction::RemoveCartItem(product.id.clone()),
             weak,
             on_action,
@@ -4233,8 +4311,12 @@ fn cart_body<T: 'static>(
             empty_state(
                 theme,
                 Icon::Storefront,
-                "Your cart is empty",
-                "Items you add from the catalog will show here.",
+                text("business.cart_empty", locale, "Your cart is empty"),
+                text(
+                    "business.cart_empty_caption",
+                    locale,
+                    "Items you add from the catalog will show here.",
+                ),
             )
             .into_any_element()
         }));
@@ -4268,9 +4350,9 @@ fn cart_body<T: 'static>(
             .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s2)).child(form_field(
                 theme,
                 "business-cart-note",
-                "Note",
+                text("business.cart_note", locale, "Note"),
                 &note,
-                "Add a note",
+                text("business.cart_note_hint", locale, "Add a note"),
                 FieldId::CartNote,
                 focused,
                 weak,
@@ -4299,7 +4381,12 @@ fn cart_body<T: 'static>(
         // an order it cannot send.
         let line = match placement.reason() {
             Some(reason) => reason.to_owned(),
-            None => "Your order will be sent to the business as a message.".to_owned(),
+            None => text(
+                "business.cart_sent_as_message",
+                locale,
+                "Your order will be sent to the business as a message.",
+            )
+            .to_owned(),
         };
         div()
             .flex()
@@ -4308,7 +4395,7 @@ fn cart_body<T: 'static>(
             .child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
                 theme,
                 "business-cart-place-order",
-                "Place order".to_owned(),
+                text("business.cart_place_order", locale, "Place order").to_owned(),
                 placement.is_available() && !saving,
                 BusinessAction::PlaceOrder,
                 weak,
@@ -4490,7 +4577,7 @@ fn orders_body<T: 'static>(
                 theme,
                 "business-orders-search",
                 &search_query,
-                "Search orders",
+                text("business.orders_search", locale, "Search orders"),
                 FieldId::OrdersSearch,
                 SearchTarget::Orders,
                 weak,
@@ -4503,8 +4590,12 @@ fn orders_body<T: 'static>(
             empty_state(
                 theme,
                 Icon::Receipt,
-                "No orders yet",
-                "Orders from your catalog will show here.",
+                text("business.orders_empty", locale, "No orders yet"),
+                text(
+                    "business.orders_empty_caption",
+                    locale,
+                    "Orders from your catalog will show here.",
+                ),
             )
             .into_any_element()
         }));
@@ -4534,7 +4625,7 @@ fn orders_body<T: 'static>(
                 theme,
                 Icon::Search,
                 text("search.no_results", locale, "No results"),
-                "No orders match your search.",
+                text("business.orders_no_match", locale, "No orders match your search."),
             )
             .into_any_element()
         }));
@@ -4564,13 +4655,17 @@ fn order_detail_body<T: 'static>(
         return div().flex().flex_col().child(empty_state(
             theme,
             Icon::Receipt,
-            "Order unavailable",
-            "This order is no longer available.",
+            text("business.order_unavailable", props.locale, "Order unavailable"),
+            text(
+                "business.order_unavailable_caption",
+                props.locale,
+                "This order is no longer available.",
+            ),
         ));
     };
     let mut summary = format!(
         "{} \u{00b7} {}",
-        order_items_text(order.item_count),
+        order_items_text_in(order.item_count, props.locale),
         format_money(order.total_amount_1000, &order.currency)
     );
     if let Some(word) = order.status.word_in(props.locale) {
@@ -4684,7 +4779,7 @@ fn order_detail_body<T: 'static>(
                     .child(pill_button(
                         theme,
                         "business-order-accept",
-                        "Accept order".to_owned(),
+                        text("business.accept_order", props.locale, "Accept order").to_owned(),
                         !props.state.saving,
                         BusinessAction::SetOrderAccepted(true),
                         weak,
@@ -5271,8 +5366,12 @@ fn hours_summary(draft: &HoursDraft, locale: Locale) -> String {
     let stated = draft.days.iter().filter(|day| day.mode != HoursMode::Closed).count();
     match stated {
         0 => text("business.add_hours", locale, "Add opening hours").to_owned(),
-        1 => "Open 1 day a week".to_owned(),
-        count => format!("Open {count} days a week"),
+        count => i18n::plural(
+            "business.hours_open_days_one",
+            "business.hours_open_days_many",
+            count as u64,
+            locale,
+        ),
     }
 }
 
@@ -5312,7 +5411,7 @@ fn profile_body<T: 'static>(
         ProfileLoad::NotBusiness => div().flex().flex_col().child(empty_state(
             theme,
             Icon::Storefront,
-            "No business profile",
+            text("business.profile_none", props.locale, "No business profile"),
             text(
                 "business.own_not_business",
                 props.locale,
@@ -5399,7 +5498,7 @@ fn hours_body<T: 'static>(
                     .child(div().flex_1().child(form_field(
                         theme,
                         ("business-hours-open", index),
-                        "Opens",
+                        text("business.hours_opens", props.locale, "Opens"),
                         &day.open,
                         "09:00",
                         FieldId::HoursOpen(index),
@@ -5410,7 +5509,7 @@ fn hours_body<T: 'static>(
                     .child(div().flex_1().child(form_field(
                         theme,
                         ("business-hours-close", index),
-                        "Closes",
+                        text("business.hours_closes", props.locale, "Closes"),
                         &day.close,
                         "17:00",
                         FieldId::HoursClose(index),
@@ -5425,7 +5524,11 @@ fn hours_body<T: 'static>(
                         .px(px(theme.spacing.s4))
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.danger.gpui())
-                        .child("Enter times as HH:MM, for example 09:00 and 17:00."),
+                        .child(text(
+                            "business.hours_times_hint",
+                            props.locale,
+                            "Enter times as HH:MM, for example 09:00 and 17:00.",
+                        )),
                 );
             }
         }
@@ -5436,9 +5539,9 @@ fn hours_body<T: 'static>(
     body = body.child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s4)).child(form_field(
         theme,
         "business-hours-note",
-        "Note",
+        text("business.cart_note", props.locale, "Note"),
         &draft.note,
-        "Add a note (optional)",
+        text("business.hours_note_optional", props.locale, "Add a note (optional)"),
         FieldId::HoursNote,
         props.state.focused,
         weak,
@@ -5487,14 +5590,22 @@ fn auto_message_body<T: 'static>(
     let settings = props.state.auto_message(kind);
     let (switch_label, caption, field, field_id) = match kind {
         AutoKind::Away => (
-            "Send away message",
-            "Automatically reply when you're away",
+            text("business.away_send", props.locale, "Send away message"),
+            text(
+                "business.away_send_caption",
+                props.locale,
+                "Automatically reply when you're away",
+            ),
             FieldId::AwayMessage,
             "business-away-message",
         ),
         AutoKind::Greeting => (
-            "Send greeting message",
-            "Automatically greet customers when they first message you",
+            text("business.greeting_send", props.locale, "Send greeting message"),
+            text(
+                "business.greeting_send_caption",
+                props.locale,
+                "Automatically greet customers when they first message you",
+            ),
             FieldId::GreetingMessage,
             "business-greeting-message",
         ),
@@ -5515,30 +5626,36 @@ fn auto_message_body<T: 'static>(
         .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(form_field(
             theme,
             field_id,
-            "Message",
+            text("business.message_label", props.locale, "Message"),
             &settings.message,
-            "Enter your message",
+            text("business.message_placeholder", props.locale, "Enter your message"),
             field,
             props.state.focused,
             weak,
             on_action,
         )));
     if kind == AutoKind::Away {
-        body = body.child(section_label(theme, "Schedule"));
+        body =
+            body.child(section_label(theme, text("business.schedule", props.locale, "Schedule")));
         for (index, schedule) in AwaySchedule::ALL.iter().enumerate() {
             let caption = match schedule {
                 AwaySchedule::Custom if !settings.schedule_label.trim().is_empty() => {
                     Some(settings.schedule_label.trim().to_owned())
                 }
-                AwaySchedule::OutsideBusinessHours => {
-                    Some("Uses your business profile hours".to_owned())
-                }
+                AwaySchedule::OutsideBusinessHours => Some(
+                    text(
+                        "business.schedule_uses_hours",
+                        props.locale,
+                        "Uses your business profile hours",
+                    )
+                    .to_owned(),
+                ),
                 _ => None,
             };
             body = body.child(radio_row(
                 theme,
                 ("business-away-schedule", index),
-                schedule.label().to_owned(),
+                schedule.label_in(props.locale).to_owned(),
                 caption,
                 settings.schedule == *schedule,
                 BusinessAction::SetAwaySchedule(*schedule),
@@ -5547,13 +5664,20 @@ fn auto_message_body<T: 'static>(
             ));
         }
     }
-    body = body.child(section_label(theme, "Recipients"));
+    body =
+        body.child(section_label(theme, text("business.recipients", props.locale, "Recipients")));
     for (index, recipients) in Recipients::ALL.iter().enumerate() {
         let caption = if recipients.needs_list() && settings.recipients == *recipients {
             Some(match settings.recipient_count {
-                0 => "No contacts selected".to_owned(),
-                1 => "1 contact".to_owned(),
-                count => format!("{count} contacts"),
+                0 => {
+                    text("business.contacts_none", props.locale, "No contacts selected").to_owned()
+                }
+                count => i18n::plural(
+                    "business.contacts_one",
+                    "business.contacts_many",
+                    count as u64,
+                    props.locale,
+                ),
             })
         } else {
             None
@@ -5561,7 +5685,7 @@ fn auto_message_body<T: 'static>(
         body = body.child(radio_row(
             theme,
             ("business-auto-recipients", index),
-            recipients.label().to_owned(),
+            recipients.label_in(props.locale).to_owned(),
             caption,
             settings.recipients == *recipients,
             BusinessAction::SetRecipients { kind, recipients: *recipients },
@@ -5570,7 +5694,10 @@ fn auto_message_body<T: 'static>(
         ));
     }
     let error = if settings.enabled && settings.message.trim().is_empty() {
-        Some("Enter a message.".to_owned())
+        Some(
+            text("business.quick_reply_message_required", props.locale, "Enter a message.")
+                .to_owned(),
+        )
     } else {
         props.state.save_failed.clone()
     };
@@ -5675,13 +5802,14 @@ fn quick_replies_body<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> (AnyElement, bool) {
     let theme = props.theme;
+    let locale = props.locale;
     let mut items: Items<T> = Vec::new();
     items.push(item(move |weak| {
         nav_row(
             theme,
             "business-quick-add",
             Icon::Plus,
-            "Add quick reply".to_owned(),
+            text("business.quick_reply_add", locale, "Add quick reply").to_owned(),
             None,
             true,
             BusinessAction::EditQuickReply(None),
@@ -5695,8 +5823,12 @@ fn quick_replies_body<T: 'static>(
             empty_state(
                 theme,
                 Icon::Reply,
-                "No quick replies yet",
-                "Create shortcuts for messages you send often. Type / in a chat to use one.",
+                text("business.quick_reply_empty", locale, "No quick replies yet"),
+                text(
+                    "business.quick_reply_empty_caption",
+                    locale,
+                    "Create shortcuts for messages you send often. Type / in a chat to use one.",
+                ),
             )
             .into_any_element()
         }));
@@ -5745,9 +5877,9 @@ fn quick_reply_editor_body<T: 'static>(
         .child(form_field(
             theme,
             "business-quick-message",
-            "Message",
+            text("business.message_label", props.locale, "Message"),
             &draft.message,
-            "Enter your message",
+            text("business.message_placeholder", props.locale, "Enter your message"),
             FieldId::QuickReplyMessage,
             focused,
             weak,
@@ -5756,9 +5888,9 @@ fn quick_reply_editor_body<T: 'static>(
         .child(form_field(
             theme,
             "business-quick-shortcut",
-            "Shortcut",
+            text("business.quick_reply_shortcut", props.locale, "Shortcut"),
             &draft.shortcut,
-            "Shortcut",
+            text("business.quick_reply_shortcut", props.locale, "Shortcut"),
             FieldId::QuickReplyShortcut,
             focused,
             weak,
@@ -5767,9 +5899,9 @@ fn quick_reply_editor_body<T: 'static>(
         .child(form_field(
             theme,
             "business-quick-keywords",
-            "Keywords",
+            text("business.quick_reply_keywords", props.locale, "Keywords"),
             &draft.keywords,
-            "Keywords (optional)",
+            text("business.quick_reply_keywords_optional", props.locale, "Keywords (optional)"),
             FieldId::QuickReplyKeywords,
             focused,
             weak,
@@ -5777,10 +5909,17 @@ fn quick_reply_editor_body<T: 'static>(
         ));
     body = body.child(prose(
         theme,
-        "Type / followed by the shortcut in a chat to insert this message.".to_owned(),
+        text(
+            "business.quick_reply_hint",
+            props.locale,
+            "Type / followed by the shortcut in a chat to insert this message.",
+        )
+        .to_owned(),
     ));
-    let error =
-        draft.validation_error().map(str::to_owned).or_else(|| props.state.save_failed.clone());
+    let error = draft
+        .validation_error()
+        .map(|key| validation_error_text(key, props.locale).to_owned())
+        .or_else(|| props.state.save_failed.clone());
     body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
         pill_button(
             theme,
@@ -5800,7 +5939,7 @@ fn quick_reply_editor_body<T: 'static>(
         body = body.child(div().flex().justify_center().child(text_button(
             theme,
             "business-quick-delete",
-            "Delete quick reply",
+            text("business.quick_reply_delete", props.locale, "Delete quick reply"),
             true,
             BusinessAction::DeleteQuickReply,
             weak,
@@ -6464,6 +6603,7 @@ fn payments_body<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> (AnyElement, bool) {
     let theme = props.theme;
+    let locale = props.locale;
     let mut items: Items<T> = Vec::new();
     if !props.payments.shows_sections() {
         match props.payments {
@@ -6486,11 +6626,22 @@ fn payments_body<T: 'static>(
             payments_revision(props),
         );
     }
-    items.push(item(move |_weak| section_label(theme, "Payment methods").into_any_element()));
+    items.push(item(move |_weak| {
+        section_label(theme, text("business.payments_methods", locale, "Payment methods"))
+            .into_any_element()
+    }));
     if props.payment_methods.is_empty() {
         items.push(item(move |_weak| {
-            prose(theme, "Add a payment method to send and receive payments.".to_owned())
-                .into_any_element()
+            prose(
+                theme,
+                text(
+                    "business.payments_add_caption",
+                    locale,
+                    "Add a payment method to send and receive payments.",
+                )
+                .to_owned(),
+            )
+            .into_any_element()
         }));
     }
     for (index, method) in props.payment_methods.iter().enumerate() {
@@ -6515,7 +6666,7 @@ fn payments_body<T: 'static>(
             theme,
             "business-payment-add",
             Icon::Plus,
-            "Add payment method".to_owned(),
+            text("business.payments_add", locale, "Add payment method").to_owned(),
             None,
             true,
             BusinessAction::AddPaymentMethod,
@@ -6524,15 +6675,22 @@ fn payments_body<T: 'static>(
         )
         .into_any_element()
     }));
-    items.push(item(move |_weak| section_label(theme, "History").into_any_element()));
+    items.push(item(move |_weak| {
+        section_label(theme, text("business.payments_history", locale, "History"))
+            .into_any_element()
+    }));
     let rows = props.payment_methods.len() + props.payment_history.len();
     if props.payment_history.is_empty() {
         items.push(item(move |_weak| {
             empty_state(
                 theme,
                 Icon::Bolt,
-                "No payment history",
-                "Payments you send and receive will show here.",
+                text("business.payments_history_empty", locale, "No payment history"),
+                text(
+                    "business.payments_history_empty_caption",
+                    locale,
+                    "Payments you send and receive will show here.",
+                ),
             )
             .into_any_element()
         }));
@@ -6930,10 +7088,23 @@ mod tests {
         assert!(state.apply(BusinessAction::RemoveListsPick(ChatId(5))));
         assert!(state.lists_create.picked.is_empty());
         assert!(state.apply(BusinessAction::ClearSearch(SearchTarget::ListsPicker)));
-        // Catalog-keyed business wording resolves in the
-        // shell locale; unkeyed pages keep their source.
+        // Business wording resolves in the shell locale
+        // on every page, the GPUI-only keys included.
         assert_eq!(BusinessPage::Catalog.title_in(Locale::Id), "Katalog");
         assert_eq!(BusinessPage::ListsCreate.title_in(Locale::Id), "Buat daftar baru");
+        assert_eq!(BusinessPage::QuickReplies.title_in(Locale::Id), "Balasan cepat");
+        assert_eq!(BusinessPage::Cart.title_in(Locale::Id), "Keranjang");
+        assert_eq!(BusinessPage::Payments.title_in(Locale::Id), "Pembayaran");
+        assert_eq!(AwaySchedule::Always.label_in(Locale::Id), "Selalu kirim");
+        assert_eq!(Recipients::Everyone.label_in(Locale::Id), "Semua orang");
+        assert_eq!(
+            validation_error_text("business.quick_reply_shortcut_invalid", Locale::Id),
+            "Pintasan tidak boleh berisi spasi atau garis miring."
+        );
+        assert_eq!(
+            validation_error_text("business.item_price_required", Locale::Id),
+            "Masukkan harga."
+        );
         assert_eq!(OrderStatus::Accepted.word_in(Locale::Id), Some("Diterima"));
         assert_eq!(order_items_text_in(2, Locale::Id), "2 item");
         assert_eq!(ProfileField::Hours.label_in(Locale::Id), "Jam buka");

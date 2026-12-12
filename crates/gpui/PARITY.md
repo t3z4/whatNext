@@ -11326,3 +11326,62 @@ report at `missing_tiles=0` in both. A fourth fix
   pairs, GPU window paint and frame time, the gate
   and re-lock live in a real window, live QR pairing,
   Windows and macOS.
+- Batch 36 labels lane (branch `feat/gpui-labels36`
+  over batch 35 `a0425c0`), closing the three bounds
+  the batch 35 labels entry left. The quick-reply
+  archive load and write-through land beside the
+  label set's: the live adapter seeds the set from
+  the archive table the egui shell writes (a reply
+  sync already filed this session stands over the
+  seed, a failed load seeds nothing rather than an
+  emptied set), sync adoption writes through (an
+  edit report files its row whole, a deletion report
+  and the delete ack remove theirs), and optimistic
+  own saves, their failure rollback and the delete
+  dispatch never touch the archive, the egui
+  discipline; the host attaches the store beside the
+  label store on the same archive. Business wording
+  with no catalog key resolves in the shell locale
+  now: every painted business string (page titles,
+  tools rows, catalog and editor, cart, orders,
+  profile states, hours, away and greeting, quick
+  replies, payments, validation refusals) goes
+  through the catalog, egui keys where they carry
+  the line and 96 new GPUI-only keys for the pages
+  egui never sliced, English the standing paint and
+  Indonesian authored in the catalogs' style; the
+  quick-reply and item drafts answer validation
+  keys the paint and the shell resolve, counted
+  lines go through the plural rows, and the order
+  detail summary counts in the shell locale. The
+  shell lists flow gains its test harness: the
+  intro door, the picker roster and the submit core
+  stand as pure helpers the shell runs, locked by
+  one test over the demo backend (intro until a
+  custom list exists, archived and locked rows out
+  of the roster, create stamps and tags the picks,
+  a blank name no-ops, a taken name refuses in the
+  shell locale). Two new tests; the i18n pins move
+  to 3105 checked and 7352 dotted, 1816 central
+  keys and 571 GPUI-only. Gate on the lane box
+  (folk-labels36, ready-cod-52129, rust large
+  aarch64, https clone reset to `a0425c0` plus the
+  lane patch, patch sha256
+  a06a22cb4921ce17541f14bfbfb2ca5129746d5e34f7cce555272d3b578a1243
+  identical local and box by per-file hash-object
+  before this entry,
+  system link libraries, cmake and libdbus
+  installed on the box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 925 gpui-app tests passed in
+  the default configuration and 961 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both), and `cargo check -p gpui-app --features
+  archive` clean over the store binding. Still
+  UNVERIFIED: native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing and
+  a real sync replay against an archived quick
+  reply set, the Indonesian business wording in a
+  real window, Windows and macOS.

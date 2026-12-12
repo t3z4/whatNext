@@ -322,6 +322,68 @@ pub fn store_labels(store: Arc<std::sync::Mutex<store::Store>>) -> LabelArchiveS
     }
 }
 
+/// Archive persistence for the quick reply set as the
+/// adapter consumes it: load once at attach, then write
+/// through on every sync adoption (an edit report, a
+/// deletion report, the delete ack), never on an
+/// optimistic own save or a delete dispatch, whose
+/// failure rollback the archive must not need to undo,
+/// the egui discipline. Closures, not the store type,
+/// for the same reason [`ArchiveSearch`] is one.
+#[derive(Clone)]
+pub struct QuickReplyArchiveStore {
+    /// The launch seed, in id order.
+    pub load: Arc<dyn Fn() -> Vec<crate::backend::QuickReply> + Send + Sync>,
+    /// Insert or replace one reply.
+    pub save_reply: Arc<dyn Fn(&crate::backend::QuickReply) + Send + Sync>,
+    /// Delete one reply.
+    pub delete_reply: Arc<dyn Fn(&str) + Send + Sync>,
+}
+
+/// Binds quick reply persistence to a real
+/// [`store::Store`]: the quick replies table the egui
+/// shell writes through. A load that fails (corrupt
+/// keywords included) seeds nothing rather than an
+/// emptied set a later write could file back over the
+/// stored rows, the store's own rule.
+#[cfg(feature = "archive")]
+#[must_use]
+pub fn store_quick_replies(store: Arc<std::sync::Mutex<store::Store>>) -> QuickReplyArchiveStore {
+    let load_store = store.clone();
+    let save_store = store.clone();
+    QuickReplyArchiveStore {
+        load: Arc::new(move || {
+            let store = load_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            store
+                .quick_replies()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|reply| crate::backend::QuickReply {
+                    id: reply.id,
+                    shortcut: reply.shortcut,
+                    message: reply.message,
+                    keywords: reply.keywords,
+                    count: reply.count,
+                })
+                .collect()
+        }),
+        save_reply: Arc::new(move |reply| {
+            let store = save_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = store.set_quick_reply(&backend::LiveQuickReply {
+                id: reply.id.clone(),
+                shortcut: reply.shortcut.clone(),
+                message: reply.message.clone(),
+                keywords: reply.keywords.clone(),
+                count: reply.count,
+            });
+        }),
+        delete_reply: Arc::new(move |id| {
+            let store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = store.delete_quick_reply(id);
+        }),
+    }
+}
+
 /// Binds archive search to a real [`store::Store`]. Store
 /// errors travel as the closure's error so the shell paints
 /// a failed state with its retry, never no results.
@@ -1813,6 +1875,11 @@ pub struct LiveBackend {
     /// Synced quick replies in arrival order, with the
     /// pre-save snapshots awaiting settlement.
     quick_replies: Vec<QuickReply>,
+    /// Encrypted-archive persistence for the quick reply
+    /// set, when the host attached it. Without it (demo,
+    /// tests, a build with no archive) the set fills
+    /// from sync replay alone.
+    quick_reply_archive: Option<QuickReplyArchiveStore>,
     pending_quick_saves: BTreeMap<String, Option<QuickReply>>,
     quick_reply_counter: u64,
     /// Orders by (chat JID, order id), filed from order
@@ -2126,6 +2193,7 @@ impl LiveBackend {
             own_catalog_pending: false,
             product_images: BTreeMap::new(),
             quick_replies: Vec::new(),
+            quick_reply_archive: None,
             pending_quick_saves: BTreeMap::new(),
             quick_reply_counter: 0,
             orders: BTreeMap::new(),
@@ -2315,6 +2383,24 @@ impl LiveBackend {
             }
         }
         self.label_archive = Some(store);
+        self
+    }
+
+    /// Attaches encrypted-archive persistence for the
+    /// quick reply set and loads the launch seed from
+    /// it: the replies the last session's sync filed,
+    /// so the list and the composer shortcuts paint
+    /// before the pairing replay lands, the egui
+    /// `load_business_archive` rule. A reply sync
+    /// already filed this session stands over the seed.
+    #[must_use]
+    pub fn with_quick_reply_archive(mut self, store: QuickReplyArchiveStore) -> Self {
+        for reply in (store.load)() {
+            if !self.quick_replies.iter().any(|standing| standing.id == reply.id) {
+                self.quick_replies.push(reply);
+            }
+        }
+        self.quick_reply_archive = Some(store);
         self
     }
 
@@ -5944,8 +6030,14 @@ impl LiveBackend {
                 self.pending_quick_saves.remove(&id);
                 if deleted {
                     self.quick_replies.retain(|reply| reply.id != id);
+                    if let Some(archive) = &self.quick_reply_archive {
+                        (archive.delete_reply)(&id);
+                    }
                 } else {
                     let reply = QuickReply { id: id.clone(), shortcut, message, keywords, count };
+                    if let Some(archive) = &self.quick_reply_archive {
+                        (archive.save_reply)(&reply);
+                    }
                     match self.quick_replies.iter_mut().find(|standing| standing.id == id) {
                         Some(slot) => *slot = reply,
                         None => self.quick_replies.push(reply),
@@ -5970,6 +6062,9 @@ impl LiveBackend {
             }
             WireEvent::QuickReplyDeleted { id } => {
                 self.quick_replies.retain(|reply| reply.id != id);
+                if let Some(archive) = &self.quick_reply_archive {
+                    (archive.delete_reply)(&id);
+                }
                 self.pending.push(PortEvent::BusinessChanged);
                 self.pending.push(PortEvent::BusinessSaveSettled { success: true, message: None });
             }
@@ -14795,6 +14890,94 @@ mod tests {
         let live = live.with_label_archive(store);
         assert_eq!(*pruned.lock().unwrap(), 0);
         assert!(live.chat_labels.get(DM).is_some_and(|set| set.contains("l1")));
+    }
+
+    #[test]
+    fn quick_reply_archive_seeds_and_writes_through_on_sync_only() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        // A reply sync already filed this session stands
+        // over the archive seed for the same id.
+        live.apply_wire_event(WireEvent::QuickReplyEdited {
+            id: "q1".to_owned(),
+            shortcut: "thanks".to_owned(),
+            message: "Synced words".to_owned(),
+            keywords: vec![],
+            count: 3,
+            deleted: false,
+        });
+        let writes = Arc::new(Mutex::new(Vec::<String>::new()));
+        let save_writes = writes.clone();
+        let delete_writes = writes.clone();
+        let store = QuickReplyArchiveStore {
+            load: Arc::new(|| {
+                vec![
+                    QuickReply {
+                        id: "q1".to_owned(),
+                        shortcut: "thanks".to_owned(),
+                        message: "Archived words".to_owned(),
+                        keywords: vec![],
+                        count: 1,
+                    },
+                    QuickReply {
+                        id: "q2".to_owned(),
+                        shortcut: "hours".to_owned(),
+                        message: "Open 9 to 5".to_owned(),
+                        keywords: vec!["open".to_owned()],
+                        count: 0,
+                    },
+                ]
+            }),
+            save_reply: Arc::new(move |reply| {
+                save_writes
+                    .lock()
+                    .unwrap()
+                    .push(format!("save {} {} {}", reply.id, reply.message, reply.count));
+            }),
+            delete_reply: Arc::new(move |id| {
+                delete_writes.lock().unwrap().push(format!("delete {id}"));
+            }),
+        };
+        let mut live = live.with_quick_reply_archive(store);
+        assert_eq!(live.quick_replies().len(), 2, "the seed joins the synced set");
+        assert_eq!(live.quick_replies()[0].message, "Synced words");
+        assert_eq!(live.quick_replies()[1].shortcut, "hours");
+        // An optimistic own save and its failure rollback
+        // write nothing through; the sync report that
+        // settles a save does, whole.
+        live.save_quick_reply(Some("q2"), "hours", "Open 8 to 5", &[]).unwrap();
+        live.apply_wire_event(WireEvent::QuickReplyFailed {
+            id: "q2".to_owned(),
+            message: "refused".to_owned(),
+        });
+        assert!(writes.lock().unwrap().is_empty(), "optimistic writes stay out");
+        assert_eq!(live.quick_replies()[1].message, "Open 9 to 5");
+        live.apply_wire_event(WireEvent::QuickReplyEdited {
+            id: "q2".to_owned(),
+            shortcut: "hours".to_owned(),
+            message: "Open 8 to 5".to_owned(),
+            keywords: vec!["open".to_owned()],
+            count: 1,
+            deleted: false,
+        });
+        assert_eq!(*writes.lock().unwrap(), vec!["save q2 Open 8 to 5 1"]);
+        // A deletion report and the delete ack each file
+        // their row away; the dispatch alone does not.
+        live.apply_wire_event(WireEvent::QuickReplyEdited {
+            id: "q2".to_owned(),
+            shortcut: String::new(),
+            message: String::new(),
+            keywords: vec![],
+            count: 0,
+            deleted: true,
+        });
+        live.delete_quick_reply("q1").unwrap();
+        assert_eq!(writes.lock().unwrap().len(), 2, "the dispatch writes nothing");
+        live.apply_wire_event(WireEvent::QuickReplyDeleted { id: "q1".to_owned() });
+        assert_eq!(
+            *writes.lock().unwrap(),
+            vec!["save q2 Open 8 to 5 1", "delete q2", "delete q1"]
+        );
+        assert!(live.quick_replies().is_empty());
     }
 
     #[test]
