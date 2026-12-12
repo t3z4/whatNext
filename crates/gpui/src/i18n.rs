@@ -4949,8 +4949,11 @@ mod tests {
         // history rows and their pages as statically
         // named lookups, the theme page keeps its radios
         // alone, and the wallpaper row lands under
-        // custom theme.
-        assert_eq!(checked, 3049, "statically named lookup keys scanned");
+        // custom theme. 3051 at batch 41: the media lane
+        // gallery selection delete names the conversation
+        // delete confirmation at its armed bar and the
+        // media unavailable line at its one toast helper.
+        assert_eq!(checked, 3051, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17259,8 +17262,11 @@ mod tests {
         // replace, and the shell lane chats slice
         // retires the wallpaper, font size, backup and
         // history key literal sites over the anatomy
-        // test and the custom theme wallpaper row.
-        assert_eq!(checked, 7352, "key-shaped literal sites scanned");
+        // test and the custom theme wallpaper row. 7354
+        // at batch 41: the media lane gallery selection
+        // delete confirmation and media unavailable toast
+        // literal sites land.
+        assert_eq!(checked, 7354, "key-shaped literal sites scanned");
     }
 
     #[test]

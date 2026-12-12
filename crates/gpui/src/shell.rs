@@ -17915,34 +17915,71 @@ impl Shell {
                 self.open_forward_picker(selected, cx);
             }
             MediaAction::DeleteSelection => {
-                let selected: Vec<MessageId> =
-                    self.gallery_state.selection.iter().map(|id| MessageId(id.0)).collect();
-                let mut deleted = 0usize;
-                for id in selected {
-                    if self.backend.delete_message(id).is_ok() {
-                        deleted += 1;
+                // The selection delete keeps the item
+                // menu's gate per item, read against each
+                // item's own chat, so a global pick never
+                // deletes another member's channel post
+                // the menu would not offer. The first tap
+                // only arms, the conversation selection
+                // rule; the armed tap fires for me and a
+                // refusal toasts instead of silently
+                // dropping the rest of the set.
+                let items = self.media_items();
+                let selected: Vec<MessageId> = self
+                    .gallery_state
+                    .selection
+                    .iter()
+                    .filter(|id| {
+                        items.iter().any(|item| {
+                            item.id == **id
+                                && media::delete_eligible(item, self.media_item_in_channel(item))
+                        })
+                    })
+                    .map(|id| MessageId(id.0))
+                    .collect();
+                if selected.is_empty() {
+                    self.gallery_state.delete_armed = false;
+                    if self.gallery_state.selection.is_empty() {
+                        cx.notify();
+                    } else {
+                        self.toast_media_unavailable(cx);
                     }
-                }
-                self.gallery_state.clear_selection();
-                self.drain_backend_events();
-                self.refresh_rows(RowsRefresh::Reset);
-                if deleted > 0 {
-                    self.toast(
-                        ToastKind::Info,
-                        if deleted == 1 {
-                            i18n::t("menu.deleted_toast", self.locale).to_owned()
-                        } else {
-                            i18n::tf(
-                                "shell.messages_deleted",
-                                self.locale,
-                                &[("deleted", &deleted.to_string())],
-                            )
-                        },
-                        None,
-                        cx,
-                    );
-                } else {
+                } else if !self.gallery_state.delete_armed {
+                    self.gallery_state.delete_armed = true;
                     cx.notify();
+                } else {
+                    let mut deleted = 0usize;
+                    let mut failure: Option<String> = None;
+                    for id in selected {
+                        match self.backend.delete_message(id) {
+                            Ok(()) => deleted += 1,
+                            Err(error) => failure = Some(error.to_string()),
+                        }
+                    }
+                    self.gallery_state.clear_selection();
+                    self.drain_backend_events();
+                    self.refresh_rows(RowsRefresh::Reset);
+                    if deleted > 0 {
+                        self.toast(
+                            ToastKind::Info,
+                            if deleted == 1 {
+                                i18n::t("menu.deleted_toast", self.locale).to_owned()
+                            } else {
+                                i18n::tf(
+                                    "shell.messages_deleted",
+                                    self.locale,
+                                    &[("deleted", &deleted.to_string())],
+                                )
+                            },
+                            None,
+                            cx,
+                        );
+                    }
+                    match failure {
+                        Some(error) => self.toast(ToastKind::Error, error, None, cx),
+                        None if deleted == 0 => cx.notify(),
+                        None => {}
+                    }
                 }
             }
             MediaAction::OpenItemMenu(id) => {
@@ -18515,7 +18552,7 @@ impl Shell {
             }
             media::ViewerOverflow::DeleteForMe => {
                 self.close_gallery_viewer(cx);
-                self.on_media_item(id, media::ItemAction::Delete, cx);
+                self.delete_media_for_me(id, cx);
             }
         }
     }
@@ -18545,6 +18582,74 @@ impl Shell {
             Err(error) => {
                 self.toast(ToastKind::Error, error.to_string(), None, cx);
             }
+        }
+    }
+
+    /// The gallery item a delete named is gone or not
+    /// deletable from here: say so instead of deleting
+    /// nothing in silence.
+    fn toast_media_unavailable(&mut self, cx: &mut Context<Self>) {
+        self.toast(ToastKind::Info, i18n::t("shell.media_unavailable", self.locale), None, cx);
+    }
+
+    /// Whether one gallery item stands in a channel,
+    /// read against the item's own chat: the global
+    /// gallery mixes chats, so the open chat's kind
+    /// never gates a neighbour chat's item.
+    fn media_item_in_channel(&self, item: &media::MediaItem) -> bool {
+        item.chat.and_then(|chat| self.model().chat(chat)).is_some_and(|chat| chat.is_channel())
+    }
+
+    /// The delete forms one gallery item offers, the
+    /// egui gallery delete: everyone for mine or a group
+    /// admin on another member's message, for-me outside
+    /// channels. The pick dialog is the confirmation
+    /// step; nothing deletes on the menu tap itself.
+    fn open_gallery_delete_forms(&mut self, id: media::MediaId, cx: &mut Context<Self>) {
+        let item = self.media_items().into_iter().find(|item| item.id == id);
+        let Some(item) = item else {
+            self.toast_media_unavailable(cx);
+            return;
+        };
+        let Some(chat_id) = item.chat else {
+            self.toast_media_unavailable(cx);
+            return;
+        };
+        let in_channel = self.media_item_in_channel(&item);
+        if !media::delete_eligible(&item, in_channel) {
+            self.toast_media_unavailable(cx);
+            return;
+        }
+        let admin_can_delete = !item.mine
+            && self.model().chat(chat_id).is_some_and(|chat| chat.is_group())
+            && self.backend.group_info(chat_id).is_some_and(|info| info.own_admin);
+        let everyone = item.mine || admin_can_delete;
+        let for_me = !in_channel;
+        if everyone || for_me {
+            self.msg_choice = Some(MsgChoice::DeleteForms {
+                chat_id,
+                message_id: MessageId(id.0),
+                everyone,
+                for_me,
+            });
+            cx.notify();
+        } else {
+            self.toast_media_unavailable(cx);
+        }
+    }
+
+    /// Delete one gallery message for me at once, the
+    /// viewer overflow's named form: the row already
+    /// states the form, so no dialog stands between it
+    /// and the delete, and a refusal toasts its words.
+    fn delete_media_for_me(&mut self, id: media::MediaId, cx: &mut Context<Self>) {
+        match self.backend.delete_message(MessageId(id.0)) {
+            Ok(()) => {
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Reset);
+                self.toast(ToastKind::Info, i18n::t("menu.deleted_toast", self.locale), None, cx);
+            }
+            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
         }
     }
 
@@ -18588,20 +18693,7 @@ impl Shell {
             }
             media::ItemAction::Forward => self.open_forward_picker(vec![id], cx),
             media::ItemAction::Download => self.download_message_media(MessageId(id.0), cx),
-            media::ItemAction::Delete => {
-                if self.backend.delete_message(MessageId(id.0)).is_ok() {
-                    self.drain_backend_events();
-                    self.refresh_rows(RowsRefresh::Reset);
-                    self.toast(
-                        ToastKind::Info,
-                        i18n::t("menu.deleted_toast", self.locale),
-                        None,
-                        cx,
-                    );
-                } else {
-                    cx.notify();
-                }
-            }
+            media::ItemAction::Delete => self.open_gallery_delete_forms(id, cx),
         }
     }
 
@@ -26796,18 +26888,40 @@ impl Shell {
                     cx.notify();
                     return;
                 };
-                if self.open_chat != Some(chat_id) {
-                    cx.notify();
-                    return;
-                }
-                let Some(message) = self.open_message(message_id) else {
+                // The dialog bound itself to a chat and
+                // message at open, and the gallery opens
+                // it over items from chats other than the
+                // open one: the pick revalidates against
+                // that bound chat, its channel kind and
+                // the group admin record, never against
+                // whichever chat stands open behind it.
+                let Some(message) = self
+                    .model()
+                    .messages_for(chat_id)
+                    .into_iter()
+                    .find(|message| message.id == message_id)
+                    .cloned()
+                else {
                     cx.notify();
                     return;
                 };
-                if for_everyone
-                    && (message.deleted
-                        || !msgmenu::delete_forms(&message, self.message_menu_context(message_id))
-                            .0)
+                let chat = self.model().chat(chat_id);
+                let in_channel = chat.is_some_and(|chat| chat.is_channel());
+                let admin_can_delete = chat.is_some_and(|chat| chat.is_group())
+                    && self.backend.group_info(chat_id).is_some_and(|info| info.own_admin);
+                let (everyone_now, for_me_now) = msgmenu::delete_forms(
+                    &message,
+                    MessageMenuContext {
+                        in_channel,
+                        live: self.mode == ShellMode::Live,
+                        admin_can_delete,
+                        admin_reports_allowed: false,
+                        editable: false,
+                    },
+                );
+                if message.deleted
+                    || (for_everyone && !everyone_now)
+                    || (!for_everyone && !for_me_now)
                 {
                     cx.notify();
                     return;
@@ -34108,7 +34222,13 @@ mod tests {
             shell.gallery_state.selecting = true;
             shell.gallery_state.selection.insert(media::MediaId(424242));
             shell.on_media_action(MediaAction::DeleteSelection, cx);
-            faces.push(("delete selection on gallery", shell.gallery_state.selection.is_empty()));
+            // A pick no gallery item backs deletes
+            // nothing and never arms; the selection
+            // stands for the user to cancel.
+            faces.push((
+                "delete selection on gallery",
+                shell.gallery_state.selection.len() == 1 && !shell.gallery_state.delete_armed,
+            ));
             reset(shell, chats, two, panel, false);
             shell.poll_draft.question = "gap17 painted".to_owned();
             shell.poll_draft.options = vec!["a".to_owned(), "b".to_owned()];
@@ -40888,6 +41008,82 @@ mod tests {
         assert!(snapshot.submitted);
         assert_eq!(snapshot.pin_prompt, None);
         assert_eq!(snapshot.hybrid_qr, None);
+    }
+
+    /// Batch 41 media lane: the gallery item delete
+    /// opens the delete forms dialog instead of deleting
+    /// on the menu tap, bound to the item's own chat
+    /// rather than the open one, and the selection
+    /// delete arms on the first tap and fires on the
+    /// second, the conversation selection rule.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn gallery_delete_opens_forms_and_selection_delete_arms() {
+        with_headless_shell(|shell, cx| {
+            shell.destination = Destination::Surface(Surface::Media);
+            let items = shell.media_items();
+            let mine = items
+                .iter()
+                .find(|item| item.chat.is_some() && !shell.media_item_in_channel(item))
+                .expect("demo gallery carries media outside a channel")
+                .clone();
+            // Another chat stands open behind the global
+            // gallery: the dialog still binds the item's
+            // own chat and the pick still settles.
+            shell.open_chat = shell
+                .model()
+                .chats()
+                .iter()
+                .map(|chat| chat.id)
+                .find(|chat| Some(*chat) != mine.chat)
+                .or(mine.chat);
+            shell.on_media_item(mine.id, media::ItemAction::Delete, cx);
+            let Some(MsgChoice::DeleteForms { chat_id, message_id, everyone, for_me }) =
+                shell.msg_choice
+            else {
+                panic!("item delete opens the forms dialog, got {:?}", shell.msg_choice);
+            };
+            assert_eq!(Some(chat_id), mine.chat);
+            assert_eq!(message_id, MessageId(mine.id.0));
+            assert!(for_me, "media outside a channel offers delete for me");
+            assert!(
+                shell.media_items().iter().any(|item| item.id == mine.id),
+                "the menu tap deletes nothing"
+            );
+            // Pick for-me when it stands, else everyone.
+            let pick = if for_me { usize::from(everyone) } else { 0 };
+            shell.on_msg_choice_pick(pick, cx);
+            assert_eq!(shell.msg_choice, None);
+            assert!(
+                !shell.media_items().iter().any(|item| item.id == mine.id),
+                "the dialog pick deletes the item"
+            );
+            // Selection delete: first tap arms and
+            // deletes nothing, second tap fires.
+            let picked: Vec<media::MediaId> = shell
+                .media_items()
+                .iter()
+                .filter(|item| media::delete_eligible(item, shell.media_item_in_channel(item)))
+                .take(1)
+                .map(|item| item.id)
+                .collect();
+            assert_eq!(picked.len(), 1, "demo gallery keeps one more item");
+            shell.gallery_state.selecting = true;
+            shell.gallery_state.selection = picked.iter().copied().collect();
+            shell.on_media_action(MediaAction::DeleteSelection, cx);
+            assert!(shell.gallery_state.delete_armed, "first tap arms");
+            assert!(
+                picked.iter().all(|id| shell.media_items().iter().any(|item| item.id == *id)),
+                "the arming tap deletes nothing"
+            );
+            shell.on_media_action(MediaAction::DeleteSelection, cx);
+            assert!(!shell.gallery_state.selecting);
+            assert!(shell.gallery_state.selection.is_empty());
+            assert!(
+                picked.iter().all(|id| !shell.media_items().iter().any(|item| item.id == *id)),
+                "the armed tap deletes the pick"
+            );
+        });
     }
 
     /// Batch 35 chat-list doors: the header mute parks
