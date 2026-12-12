@@ -10528,3 +10528,47 @@ report at `missing_tiles=0` in both. A fourth fix
   the seams only; native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing, Windows
   and macOS.
+- Batch 34 media lane (branch `feat/gpui-media34` over
+  batch 33 `6604cbb`). The viewer header now carries the
+  egui top bar whole: star, download and forward share
+  its gating (a view-once item carries none of them, a
+  channel no star or forward, the star label flips with
+  the item), and the overflow sheet stands under the
+  header with message info on my own media outside a
+  channel and delete for me under the item menu's
+  delete rule, no button at all when no row applies.
+  Stepping, jumping or hiding the chrome dismisses the
+  sheet, and a pick revalidates against the standing
+  item and its chat before the viewer closes onto the
+  receipt panel over that conversation or the delete
+  path, the egui order. A media save in flight now
+  dispatches once: the gallery menu, viewer header and
+  message menu share one funnel whose mark arms only
+  after dispatch and retires on that download's own
+  saved or failed event, the failure naming its message
+  through the port instead of a bare action failure
+  that also settled call and business state beside it.
+  Caption, video transport and GIF badge, album grid
+  and caption, and the starred tile disc audited
+  against egui with no further gap found. One new test
+  locks the overflow gating and sheet dismissal; the
+  i18n pins move to 2851 checked and 6866 dotted for
+  the overflow row and more-options sites. Gate on the
+  lane box (folk-media34, poetic-crow-58553, rust large
+  aarch64, clone of the gpui branch at the base plus
+  the lane patch, patch sha256
+  7a1385195a86769c87739b160d982c1bce5e3af91e0ffdb283fd38128f44cbec
+  identical local and box before this entry, system
+  link libraries installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 909 gpui-app tests passed in the
+  default configuration and 942 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). Still
+  UNVERIFIED: native-reference pixel pairs for the
+  viewer header and overflow sheet, GPU window paint
+  and frame time, the info and delete paths and save
+  dedupe against a live linked account, status save
+  dedupe (its settlement names no status), live QR
+  pairing, Windows and macOS.
