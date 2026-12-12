@@ -253,19 +253,30 @@ pub fn count_heading(title: &str, shown: usize, total: usize) -> String {
 
 /// The inspector's live log section over the standing ring
 /// entries, the egui `draw_log_viewer` read: every entry
-/// the severity admits counts in the heading, the newest
-/// hundred paint newest first in the egui line shape, and
-/// an empty match says so instead of painting nothing.
-/// Entries were redacted at push, so no line here can carry
-/// a secret the ring did not already scrub.
+/// the severity and the substring admit counts in the
+/// heading, the newest hundred paint newest first in the
+/// egui line shape, and an empty match says so instead of
+/// painting nothing. The substring reads the module target
+/// and the message case-insensitively, the ring's own
+/// `filtered` rule, so the two filters compose exactly as
+/// they do in the egui viewer. Entries were redacted at
+/// push, so no line here can carry a secret the ring did
+/// not already scrub.
 #[must_use]
 pub fn inspector_log_lines(
     entries: &[core::debug::LogEntry],
     max_rank: Option<u8>,
+    needle: &str,
 ) -> (String, Vec<String>) {
+    let needle = needle.to_ascii_lowercase();
     let matching: Vec<&core::debug::LogEntry> = entries
         .iter()
         .filter(|entry| max_rank.is_none_or(|rank| core::debug::level_rank(&entry.level) <= rank))
+        .filter(|entry| {
+            needle.is_empty()
+                || entry.target.to_ascii_lowercase().contains(&needle)
+                || entry.message.to_ascii_lowercase().contains(&needle)
+        })
         .collect();
     let shown = matching.len().min(100);
     let heading = count_heading("Live logs", shown, matching.len());
@@ -532,17 +543,33 @@ mod tests {
             (1..=105).map(|seq| entry(seq, if seq % 5 == 0 { "error" } else { "info" })).collect();
         // All admits every entry; the newest hundred paint
         // newest first and the heading says what it caps.
-        let (heading, lines) = inspector_log_lines(&entries, None);
+        let (heading, lines) = inspector_log_lines(&entries, None, "");
         assert_eq!(heading, "Live logs (showing 100 of 105)");
         assert_eq!(lines.len(), 100);
         assert_eq!(lines[0], "#105 error shell line 105");
         assert_eq!(lines[99], "#6 info  shell line 6");
         // Error admits the severe rank alone.
-        let (heading, lines) = inspector_log_lines(&entries, Some(0));
+        let (heading, lines) = inspector_log_lines(&entries, Some(0), "");
         assert_eq!(heading, "Live logs (21)");
         assert!(lines.iter().all(|line| line.contains(" error ")));
+        // The substring reads target and message
+        // case-insensitively and composes with the
+        // severity: "LINE 10" admits the entries whose
+        // message carries it (10 and 100 to 105), and
+        // Error narrows those to the three severe ones.
+        let (heading, lines) = inspector_log_lines(&entries, None, "LINE 10");
+        assert_eq!(heading, "Live logs (7)");
+        assert_eq!(lines[0], "#105 error shell line 105");
+        let (heading, lines) = inspector_log_lines(&entries, Some(0), "line 10");
+        assert_eq!(heading, "Live logs (3)");
+        assert!(lines.iter().all(|line| line.contains(" error ")));
+        let (heading, _) = inspector_log_lines(&entries, None, "SHELL");
+        assert_eq!(heading, "Live logs (showing 100 of 105)");
+        let (heading, lines) = inspector_log_lines(&entries, None, "no such text");
+        assert_eq!(heading, "Live logs (0)");
+        assert_eq!(lines, ["(no log entries match)"]);
         // An empty match says so under a zero heading.
-        let (heading, lines) = inspector_log_lines(&[], None);
+        let (heading, lines) = inspector_log_lines(&[], None, "");
         assert_eq!(heading, "Live logs (0)");
         assert_eq!(lines, ["(no log entries match)"]);
         // The severity labels are the egui five, in order.

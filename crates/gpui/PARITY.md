@@ -13960,3 +13960,55 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 45 bug bundle lane (branch
+  `feat/gpui-bugbundle45` over batch 44 integration
+  `9147cbf`, the debug inspector remainder batch 44
+  left unbuilt audited against the egui debug
+  surface). The smallest real slice stood on the data
+  already here, so it landed whole: the inspector log
+  viewer gains the egui substring filter beside the
+  five severity choices, the 180 pt field with its
+  "filter module or text" hint, reading the module
+  target and the message case-insensitively, the
+  ring's own `filtered` rule, composing with the
+  severity ceiling under the honest heading, an empty
+  match saying so. A tap edits the field and typing
+  filters live; the field belongs to the inspector
+  layer alone, so an overlay over the inspector holds
+  its typing and Escape peels that overlay first,
+  picking a severity leaves the field the egui focus
+  rule, and closing the inspector by banner, Escape
+  or a dev navigate releases the edit with it, so
+  typing never answers a field no frame paints. The
+  standing inspector test grows the substring across
+  target and message, its case folding and its
+  composition with the severity; the text-target
+  layer test grows the field answering only under
+  its own layer. No i18n string changed, so the pins
+  stand at 3034 checked and 7323 dotted, 1829
+  central keys and 574 GPUI-only. Gate on the lane
+  box (folk-bugbundle45, healthy-anchovy-89915, rust
+  large aarch64, https clone reset to `9147cbf` plus
+  the lane patch with sha256
+  6b650bfc65d4158e386cebfea07530c8e5b5e9b486f9d772607fe178d9a2c437
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first fmt run caught two
+  wraps, fixed in the patch above and the final tree
+  gated whole on the same box): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 991 gpui-app tests passed in the
+  default configuration and 1036 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: the banner and inspector
+  stand only under `--debug`, which no standing shot
+  arms. Still UNVERIFIED: the filter field painted
+  live in a real window over a real account, the
+  trace sections, reveal bodies toggle, motion line,
+  performance overlay and export dialog (this shell
+  keeps no trace ring, bodies or animation counter
+  to feed them), the screenshot dev action,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

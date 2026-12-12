@@ -114,8 +114,8 @@ first frame, debug and test builds only and inert in
 release, over the same counts-only schema 1 minus the git
 and target stamps this crate does not mint. Its bundle
 timeline is the in-app log ring and bodies never ride it.
-It also answers `--dev-protocol` below on the same terms;
-the debug inspector does not stand in the GPUI shell yet.
+It also answers `--dev-protocol` below on the same terms,
+and `--debug` stands its banner and inspector there too.
 
 ## Dev protocol (drive the running app)
 
@@ -172,7 +172,8 @@ opens the debug inspector (turning debug mode on with it,
 the egui surface hook): while `--debug` stands on a debug
 or test build the shell paints the debug banner over the
 body, and the inspector names the connection and lists the
-live log ring behind its severity choices. Behind the app lock every
+live log ring behind its severity choices and substring
+filter over module target and message. Behind the app lock every
 action refuses. `screenshot` refuses by name in the GPUI
 shell: the pinned GPUI stack documents no live-window
 capture path, and no fixture render stands in for the

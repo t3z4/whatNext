@@ -1971,6 +1971,9 @@ enum TextTarget {
     SpellPersonal,
     /// The photo editor's text draft field.
     PhotoEditorText,
+    /// The debug inspector's log substring filter, the
+    /// egui `log_filter` field beside the severities.
+    DebugLogFilter,
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -2625,6 +2628,10 @@ pub struct Shell {
     /// The inspector log viewer's severity ceiling, the
     /// egui `log_max_rank`: `None` admits every level.
     debug_log_max_rank: Option<u8>,
+    /// The inspector log viewer's substring filter, the
+    /// egui `log_filter`: read over the module target and
+    /// the message, composing with the severity ceiling.
+    debug_log_filter: String,
     /// `--dev-protocol` stood on the launch line: the
     /// file channel polls while the window lives, debug
     /// and test builds only, inert in release.
@@ -3409,6 +3416,7 @@ impl Shell {
             debug_mode: false,
             debug_inspector_open: false,
             debug_log_max_rank: None,
+            debug_log_filter: String::new(),
             dev_protocol: false,
             last_dev_request: None,
             dev_protocol_timer: None,
@@ -6415,6 +6423,12 @@ impl Shell {
                 self.gate.is_none()
                     && self.destination != Destination::Surface(Surface::Lock)
                     && self.bug_open
+            }
+            TextTarget::DebugLogFilter => {
+                self.gate.is_none()
+                    && self.destination != Destination::Surface(Surface::Lock)
+                    && self.debug_banner_stands()
+                    && self.debug_inspector_open
             }
             TextTarget::LocationSearch => {
                 self.media_overlay_painted(MediaOverlay::Location)
@@ -21887,7 +21901,7 @@ impl Shell {
         };
         if let Some(destination) = destination {
             self.close_bug_center();
-            self.debug_inspector_open = false;
+            self.close_debug_inspector();
             // Leaving the connect screen lands directly,
             // the connect Back door; every other landing
             // goes through the opening guard. The pairing
@@ -21911,7 +21925,7 @@ impl Shell {
         };
         if let Some(page) = page {
             self.close_bug_center();
-            self.debug_inspector_open = false;
+            self.close_debug_inspector();
             self.open_search_page(page.clone(), cx);
             if self.destination != Destination::Surface(Surface::Search)
                 || self.search_state.page != page
@@ -21931,7 +21945,7 @@ impl Shell {
             return Ok(());
         }
         if name == "bug-center" {
-            self.debug_inspector_open = false;
+            self.close_debug_inspector();
             self.open_bug_center(cx);
             if !self.bug_open {
                 return Err(
@@ -23804,7 +23818,7 @@ impl Shell {
                     self.text_target = TextTarget::None;
                 }
                 EscapeLayer::DebugInspector => {
-                    self.debug_inspector_open = false;
+                    self.close_debug_inspector();
                 }
             }
             cx.notify();
@@ -25310,6 +25324,7 @@ impl Shell {
                     "connect-country-search" => TextTarget::CountrySearch,
                     "connect-passkey-pin" => TextTarget::PasskeyPin,
                     "bug-search" => TextTarget::BugSearch,
+                    "debug-log-filter" => TextTarget::DebugLogFilter,
                     // Landing on a Select messages or
                     // Message info stop ends any field
                     // edit behind the ring, so its Enter
@@ -25326,6 +25341,7 @@ impl Shell {
                             | TextTarget::CountrySearch
                             | TextTarget::PasskeyPin
                             | TextTarget::BugSearch
+                            | TextTarget::DebugLogFilter
                     ) =>
                     {
                         TextTarget::None
@@ -25481,6 +25497,7 @@ impl Shell {
             TextTarget::PickerSearch => edit(&mut self.picker_state.query),
             TextTarget::Business(field) => self.edit_business_field(field, edit),
             TextTarget::BugSearch => edit(&mut self.bug_query),
+            TextTarget::DebugLogFilter => edit(&mut self.debug_log_filter),
             TextTarget::LocationSearch => edit(&mut self.location_state.query),
             TextTarget::ContactSearch => edit(&mut self.contact_state.query),
             TextTarget::Status(field) => {
@@ -29611,6 +29628,17 @@ impl Shell {
         cfg!(any(debug_assertions, test)) && self.debug_mode
     }
 
+    /// Closes the inspector and releases its log filter
+    /// field with it, so typing never answers a field no
+    /// frame paints after the banner toggle, Escape or a
+    /// dev navigate leaves the screen.
+    fn close_debug_inspector(&mut self) {
+        self.debug_inspector_open = false;
+        if self.text_target == TextTarget::DebugLogFilter {
+            self.text_target = TextTarget::None;
+        }
+    }
+
     /// Exports the diagnostic bundle from the banner,
     /// the one-click rule the launch flag already
     /// answers: no dialog and no bodies, ever, with the
@@ -29703,7 +29731,11 @@ impl Shell {
                 )
                 .child(button("debug-banner-inspector", "Inspector", false).on_click(
                     cx.listener(|shell, _event, _window, cx| {
-                        shell.debug_inspector_open = !shell.debug_inspector_open;
+                        if shell.debug_inspector_open {
+                            shell.close_debug_inspector();
+                        } else {
+                            shell.debug_inspector_open = true;
+                        }
                         cx.notify();
                     }),
                 ))
@@ -29720,7 +29752,9 @@ impl Shell {
     /// `draw_debug_screen` over the facts this shell
     /// holds: the connection line and the live log
     /// viewer with its severity choices, newest first
-    /// under an honest count. The trace sections, the
+    /// under an honest count, behind the five severity
+    /// choices and the substring field beside them, the
+    /// egui log viewer whole. The trace sections, the
     /// reveal-bodies toggle and the motion line stay
     /// unbuilt: this shell keeps no trace ring, no
     /// bodies and no animation counter, so painting
@@ -29757,7 +29791,11 @@ impl Shell {
             .lock()
             .map(|ring| ring.filtered(None, "", usize::MAX))
             .unwrap_or_default();
-        let (heading, lines) = diagnostics::inspector_log_lines(&entries, self.debug_log_max_rank);
+        let (heading, lines) = diagnostics::inspector_log_lines(
+            &entries,
+            self.debug_log_max_rank,
+            &self.debug_log_filter,
+        );
         let mut severities = div().flex().items_center().gap(px(theme.spacing.s1));
         for (label, rank) in diagnostics::LOG_SEVERITIES {
             let selected = self.debug_log_max_rank == rank;
@@ -29779,10 +29817,45 @@ impl Shell {
                     .child(label)
                     .on_click(cx.listener(move |shell, _event, _window, cx| {
                         shell.debug_log_max_rank = rank;
+                        // The egui focus rule: picking a
+                        // severity leaves the filter field,
+                        // so typing stops answering it.
+                        if shell.text_target == TextTarget::DebugLogFilter {
+                            shell.text_target = TextTarget::None;
+                        }
                         cx.notify();
                     })),
             );
         }
+        // The substring field beside the severities, the
+        // egui 180 pt text edit with its hint: a tap
+        // edits it, typing filters target and message
+        // live under the honest heading above.
+        let filter = self.debug_log_filter.clone();
+        severities = severities.child(
+            a11y::search_input("filter module or text", filter.clone(), "filter module or text")
+                .with_accessibility_id("debug-log-filter")
+                .apply(div().id("debug-log-filter"))
+                .w(px(180.0))
+                .px(px(theme.spacing.s2))
+                .py(px(theme.spacing.half))
+                .rounded(px(6.0))
+                .bg(colors.bg_search.gpui())
+                .border_1()
+                .border_color(colors.border.gpui())
+                .cursor_text()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(
+                    if filter.is_empty() { colors.text_faint } else { colors.text_primary }.gpui(),
+                )
+                .child(if filter.is_empty() { "filter module or text".to_owned() } else { filter })
+                .on_click(cx.listener(|shell, _event, _window, cx| {
+                    shell.text_target = TextTarget::DebugLogFilter;
+                    cx.notify();
+                })),
+        );
         let mut body = div()
             .id("debug-inspector-scroll")
             .size_full()
@@ -31116,6 +31189,7 @@ fn text_target_layer(
             })
         }
         TextTarget::BugSearch => Some(EscapeLayer::BugCenter),
+        TextTarget::DebugLogFilter => Some(EscapeLayer::DebugInspector),
         TextTarget::LocationSearch
         | TextTarget::ContactSearch
         | TextTarget::Media(
@@ -41205,6 +41279,13 @@ mod tests {
         assert!(!answers(reply, None, false, false));
         assert!(answers(TextTarget::BugSearch, Some(BugCenter), false, false));
         assert!(!answers(TextTarget::BugSearch, Some(UpdateDialog), false, false));
+        // The inspector log filter belongs to the
+        // inspector layer alone: an overlay over it holds
+        // its typing, and a closed inspector answers
+        // nothing.
+        assert!(answers(TextTarget::DebugLogFilter, Some(DebugInspector), false, false));
+        assert!(!answers(TextTarget::DebugLogFilter, Some(UpdateDialog), false, false));
+        assert!(!answers(TextTarget::DebugLogFilter, None, false, false));
         let poll = TextTarget::Media(media::FieldId::PollQuestion);
         assert!(answers(poll, Some(MediaPicker), false, false));
         assert!(!answers(poll, Some(ActiveCall), false, false));
