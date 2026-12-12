@@ -171,6 +171,37 @@ pub fn row_menu_rows(chat: &Chat) -> Vec<RowMenuRow> {
     rows
 }
 
+/// Whether opening this chat must pass the locked-folder
+/// gate first: a locked chat opens only while the folder
+/// stands unlocked, whichever door named it (a list row,
+/// a notification click, a search hit), the egui rule
+/// that a locked chat is never opened around its gate.
+#[must_use]
+pub fn locked_gate_required(chat: &Chat, folder_unlocked: bool) -> bool {
+    chat.locked && !folder_unlocked
+}
+
+/// The folder unlock that survives opening this chat:
+/// it stands only for the locked chat it revealed.
+/// Opening an ordinary chat leaves the locked context,
+/// so the folder re-locks and the next locked open asks
+/// for the code again, the egui rule that the unlock
+/// lasts only while the locked surface is on screen.
+#[must_use]
+pub fn folder_unlock_after_open(chat: &Chat, folder_unlocked: bool) -> bool {
+    chat.locked && folder_unlocked
+}
+
+/// Whether the row menu may open for this chat: never
+/// for a channel, and for a locked chat only while the
+/// folder stands unlocked, so clear, delete and mark
+/// unread stay behind the same gate as the chat itself
+/// even when a stale focus or hover names the row.
+#[must_use]
+pub fn row_menu_allowed(chat: &Chat, folder_unlocked: bool) -> bool {
+    !chat.is_channel() && !locked_gate_required(chat, folder_unlocked)
+}
+
 /// The menu's widest box (the measured native cap) and the
 /// narrowest it may hug to, the egui row-menu metrics.
 pub const ROW_MENU_MAX_W: f32 = 244.0;
@@ -548,8 +579,10 @@ pub struct BulkPlan {
 /// label says unarchive then.
 #[must_use]
 pub fn selection_all_archived(selection: &ChatSelection, roster: &[Chat]) -> bool {
-    let picked: Vec<&Chat> =
-        roster.iter().filter(|chat| selection.contains(chat.id) && !chat.is_channel()).collect();
+    let picked: Vec<&Chat> = roster
+        .iter()
+        .filter(|chat| selection.contains(chat.id) && !chat.is_channel() && !chat.locked)
+        .collect();
     !picked.is_empty() && picked.iter().all(|chat| chat.archived)
 }
 
@@ -568,9 +601,14 @@ pub fn archive_label_key(all_archived: bool) -> &'static str {
 pub fn bulk_plan(action: BulkAction, selection: &ChatSelection, roster: &[Chat]) -> BulkPlan {
     // A channel never rides a bulk pick, however it
     // entered the selection: channels live in the
-    // Channels list, the egui filter rule.
-    let picked: Vec<&Chat> =
-        roster.iter().filter(|chat| selection.contains(chat.id) && !chat.is_channel()).collect();
+    // Channels list, the egui filter rule. A locked
+    // chat rides none either: it stands in no ordinary
+    // list, so a pick that predates its locking must
+    // not delete it around the folder gate.
+    let picked: Vec<&Chat> = roster
+        .iter()
+        .filter(|chat| selection.contains(chat.id) && !chat.is_channel() && !chat.locked)
+        .collect();
     let archive_target = picked.iter().any(|chat| !chat.archived);
     let ids = match action {
         BulkAction::Archive | BulkAction::Delete => picked.iter().map(|chat| chat.id).collect(),
@@ -637,7 +675,24 @@ mod tests {
         let chat = demo_chat(1);
         assert_eq!(chat.kind, ChatKind::Direct);
         let rows = row_menu_rows(&chat);
-        assert_eq!(rows.len(), 9);
+        // The exact egui set, whole: no remind row
+        // stands in the measured native menu, in the
+        // egui shell, or in the core command set, so
+        // none is invented here.
+        assert_eq!(
+            rows,
+            vec![
+                RowMenuRow::SetArchived(true),
+                RowMenuRow::Mute,
+                RowMenuRow::SetPinned(false),
+                RowMenuRow::MarkRead,
+                RowMenuRow::SetFavorite(false),
+                RowMenuRow::List,
+                RowMenuRow::SetBlocked(true),
+                RowMenuRow::ClearChat,
+                RowMenuRow::DeleteChat,
+            ]
+        );
         assert_eq!(rows[0], RowMenuRow::SetArchived(true));
         assert_eq!(rows[3], RowMenuRow::MarkRead);
         assert_eq!(rows[6], RowMenuRow::SetBlocked(true));
@@ -775,6 +830,46 @@ mod tests {
         assert!(!bulk_archive_closes_pane(BulkAction::Archive, true, open, ChatId(2), true));
         assert!(!bulk_archive_closes_pane(BulkAction::Delete, true, open, ChatId(1), true));
         assert!(!bulk_archive_closes_pane(BulkAction::Archive, true, None, ChatId(1), true));
+    }
+
+    #[test]
+    fn locked_chat_opens_only_through_the_folder_gate() {
+        let mut locked = demo_chat(1);
+        locked.locked = true;
+        // Every door naming the locked chat meets the
+        // gate while the folder stands locked, the row
+        // menu with its clear, delete and mark rows
+        // included; the standing unlock admits both.
+        assert!(locked_gate_required(&locked, false));
+        assert!(!locked_gate_required(&locked, true));
+        assert!(!row_menu_allowed(&locked, false));
+        assert!(row_menu_allowed(&locked, true));
+        // The unlock survives only the locked chat it
+        // revealed: opening an ordinary chat re-locks
+        // the folder for the next locked open.
+        assert!(folder_unlock_after_open(&locked, true));
+        assert!(!folder_unlock_after_open(&demo_chat(1), true));
+        assert!(!folder_unlock_after_open(&locked, false));
+        // A pick made before the locking rides no bulk
+        // action, delete included.
+        let roster = vec![locked, demo_chat(3)];
+        let mut selection = ChatSelection::new();
+        selection.toggle(ChatId(1));
+        selection.toggle(ChatId(3));
+        for action in
+            [BulkAction::Archive, BulkAction::Mute, BulkAction::MarkRead, BulkAction::Delete]
+        {
+            let plan = bulk_plan(action, &selection, &roster);
+            assert!(!plan.ids.contains(&ChatId(1)), "{action:?} reaches no locked chat");
+        }
+        // An archived locked pick alone never makes the
+        // bar read unarchive.
+        let mut archived_locked = demo_chat(1);
+        archived_locked.locked = true;
+        archived_locked.archived = true;
+        let mut only_locked = ChatSelection::new();
+        only_locked.toggle(ChatId(1));
+        assert!(!selection_all_archived(&only_locked, &[archived_locked]));
     }
 
     #[test]

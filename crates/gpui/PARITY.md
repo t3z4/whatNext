@@ -11285,3 +11285,44 @@ report at `missing_tiles=0` in both. A fourth fix
   window over a live session, native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 36 chat list lane (clear chat, delete chat,
+  mark unread, remind, the chat lock door, audited
+  against the egui shell and core): clear, delete and
+  mark unread already stood whole (the row menu rows
+  in native order, the keep-starred confirm, dispatch
+  before apply with the busy notice retiring only on
+  this shell's own report, the badge floored at one
+  with rollback on failure), and no remind row stands
+  in the measured native menu, the egui shell or the
+  core command set, so none is invented; the row set
+  is now pinned whole in the parity test. The real
+  gap was the lock door: the folder unlock, once
+  earned, stood for the whole session, and any door
+  naming a locked chat (a notification click, a
+  search hit, a stale row menu or selection pick)
+  opened or acted on it around the gate. Opening a
+  locked chat now routes through the folder gate
+  whichever door named it, opening an ordinary chat
+  or closing or backing out of the conversation
+  re-locks the folder, the row menu and its picks
+  (clear, delete, mark unread included) and the
+  clear and delete confirms refuse a locked chat
+  while the folder stands locked, and Select chats
+  and every bulk plan exclude locked chats like
+  channels. Gate once on the lane box
+  (folk-chatlist36, sharing-ferret-12980, rust large
+  aarch64, https clone reset to the batch 35 head
+  `a0425c0` plus the lane patch with sha256
+  5530e11ef090828885ff58193b50e567e2fd43a8733646a8c82524705af64023
+  identical local and box before this entry, system
+  link libraries installed on the box, paused
+  after): fmt `--all --check` clean, clippy `-p
+  gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 924 gpui-app tests passed
+  in the default configuration and 960 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, the gate
+  and re-lock live in a real window, live QR pairing,
+  Windows and macOS.
