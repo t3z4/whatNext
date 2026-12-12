@@ -142,8 +142,10 @@ pub enum MediaKind {
     Document {
         /// File name as shared.
         name: String,
-        /// Size in bytes, formatted at render.
-        size_bytes: u64,
+        /// Size in bytes when the wire stated one,
+        /// formatted at render; `None` paints no size
+        /// rather than an invented zero.
+        size_bytes: Option<u64>,
         /// Page count when the document carries one.
         page_count: Option<u32>,
     },
@@ -208,6 +210,18 @@ pub enum LoadState {
     NotDownloaded,
 }
 
+/// A link one gallery item carries beside its own kind:
+/// a photo or document whose caption states a URL stands
+/// on the Links tab too, the core gallery rule, without
+/// becoming a second item for the same message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaLink {
+    /// The URL as shared; opened through the system opener.
+    pub url: String,
+    /// Preview title, empty when no preview resolved.
+    pub title: String,
+}
+
 /// One gallery item, caller-resolved. `thumb` and `full` are
 /// GPUI image sources (a `PathBuf` for local files, an
 /// `Arc<Image>` for encoded bytes, a URL string only for
@@ -231,6 +245,11 @@ pub struct MediaItem {
     pub caption: String,
     /// What the item is.
     pub kind: MediaKind,
+    /// A link the message carries beside its kind (a
+    /// caption URL, an attached preview); the Links tab
+    /// and Copy link read it. A pure link item carries
+    /// the same pair in its kind instead.
+    pub link: Option<MediaLink>,
     /// Thumbnail source for grid tiles and the viewer strip.
     pub thumb: Option<ImageSource>,
     /// Full-size source for the viewer; falls back to `thumb`.
@@ -259,6 +278,7 @@ impl std::fmt::Debug for MediaItem {
             .field("date_label", &self.date_label)
             .field("caption", &self.caption)
             .field("kind", &self.kind)
+            .field("link", &self.link)
             .field("thumb", &self.thumb.as_ref().map(|_| "<image>"))
             .field("full", &self.full.as_ref().map(|_| "<image>"))
             .field("load", &self.load)
@@ -282,6 +302,7 @@ impl MediaItem {
             date_label: date_label.into(),
             caption: String::new(),
             kind: MediaKind::Photo,
+            link: None,
             thumb: None,
             full: None,
             load: LoadState::Ready,
@@ -407,7 +428,24 @@ impl MediaItem {
             }
             _ => {}
         }
+        if let Some(link) = &self.link {
+            haystacks.push(&link.url);
+            haystacks.push(&link.title);
+        }
         haystacks.iter().any(|text| text.to_lowercase().contains(&query))
+    }
+
+    /// The link this item carries, from its kind or beside
+    /// it; view-once content surfaces no link.
+    #[must_use]
+    pub fn link_payload(&self) -> Option<(&str, &str)> {
+        if self.view_once {
+            return None;
+        }
+        match &self.kind {
+            MediaKind::Link { url, title } => Some((url, title)),
+            _ => self.link.as_ref().map(|link| (link.url.as_str(), link.title.as_str())),
+        }
     }
 }
 
@@ -441,6 +479,20 @@ pub fn open_route(item: &MediaItem) -> OpenRoute {
         MediaKind::Document { .. } => OpenRoute::Download,
         MediaKind::Link { url, .. } => OpenRoute::OpenLink(url.clone()),
     }
+}
+
+/// The open route for an item tapped on one tab: on the
+/// Links tab the carried link opens, even when the item
+/// itself is a photo or document whose caption stated
+/// it; every other tab follows the kind.
+#[must_use]
+pub fn open_route_on_tab(item: &MediaItem, tab: GalleryTab) -> OpenRoute {
+    if tab == GalleryTab::Links {
+        if let Some((url, _)) = item.link_payload() {
+            return OpenRoute::OpenLink(url.to_owned());
+        }
+    }
+    open_route(item)
 }
 
 /// Format a duration the way video cells and the seek bar
@@ -581,6 +633,18 @@ impl GalleryTab {
         }
     }
 
+    /// Whether an item belongs on this tab. A photo or
+    /// document carrying a caption link belongs on Links
+    /// beside its own tab, the core counts rule; the
+    /// kind-only [`matches`](Self::matches) cannot see it.
+    #[must_use]
+    pub fn matches_item(self, item: &MediaItem) -> bool {
+        match self {
+            Self::Links => item.link_payload().is_some(),
+            _ => self.matches(&item.kind),
+        }
+    }
+
     /// Whether this tab paints the square grid or list rows.
     #[must_use]
     pub const fn is_grid(self) -> bool {
@@ -718,7 +782,7 @@ pub fn item_menu_rows(item: &MediaItem, in_channel: bool) -> Vec<ItemAction> {
     if !item.view_once {
         rows.push(ItemAction::Download);
     }
-    if matches!(item.kind, MediaKind::Link { .. }) {
+    if item.link_payload().is_some() {
         rows.push(ItemAction::CopyLink);
     }
     rows.push(ItemAction::ShowInChat);
@@ -868,7 +932,7 @@ impl GalleryState {
         items
             .iter()
             .filter(|item| self.scope.contains(item))
-            .filter(|item| self.tab.matches(&item.kind))
+            .filter(|item| self.tab.matches_item(item))
             .filter(|item| item.matches_query(&self.query))
             .collect()
     }
@@ -883,6 +947,12 @@ impl GalleryState {
                 MediaKind::Video { .. } => counts.videos += 1,
                 MediaKind::Document { .. } => counts.documents += 1,
                 MediaKind::Link { .. } => counts.links += 1,
+            }
+            // A carried link counts beside the kind, so
+            // the tab strip promises the row the Links
+            // tab paints for a captioned photo.
+            if !matches!(item.kind, MediaKind::Link { .. }) && item.link_payload().is_some() {
+                counts.links += 1;
             }
         }
         counts
@@ -3973,14 +4043,31 @@ fn gallery_row<T: 'static>(
     let colors = theme.colors;
     let global = matches!(state.scope, GalleryScope::Global);
     let (icon, title, subtitle) = match &item.kind {
+        _ if state.tab == GalleryTab::Links && item.link_payload().is_some() => {
+            let (url, title) = item.link_payload().expect("checked above");
+            let shown =
+                if title.is_empty() { link_host(url).to_string() } else { title.to_string() };
+            (Icon::Link, shown, url.to_string())
+        }
         MediaKind::Document { name, size_bytes, page_count } => {
-            let pages = page_count.map_or(String::new(), |pages| {
-                format!(
-                    " \u{b7} {}",
-                    i18n::plural("message.page_one", "message.pages", u64::from(pages), locale)
-                )
-            });
-            (Icon::Document, name.clone(), format!("{}{pages}", format_bytes(*size_bytes)))
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(size) = size_bytes {
+                parts.push(format_bytes(*size));
+            }
+            if let Some(pages) = page_count {
+                parts.push(i18n::plural(
+                    "message.page_one",
+                    "message.pages",
+                    u64::from(*pages),
+                    locale,
+                ));
+            }
+            let shown = if name.is_empty() {
+                i18n::t("message.document", locale).to_string()
+            } else {
+                name.clone()
+            };
+            (Icon::Document, shown, parts.join(" \u{b7} "))
         }
         MediaKind::Link { url, title } => {
             let shown = if title.is_empty() { link_host(url).to_string() } else { title.clone() };
@@ -4033,14 +4120,16 @@ fn gallery_row<T: 'static>(
                         .text_size(px(theme.type_scale.body2))
                         .child(title),
                 )
-                .child(
-                    div()
-                        .overflow_hidden()
-                        .truncate()
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(subtitle),
-                )
+                .when(!subtitle.is_empty(), |col| {
+                    col.child(
+                        div()
+                            .overflow_hidden()
+                            .truncate()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(subtitle),
+                    )
+                })
                 .child(
                     div()
                         .text_size(px(theme.type_scale.caption))
@@ -7036,15 +7125,13 @@ mod tests {
             3,
             MediaKind::Document {
                 name: "report.pdf".to_string(),
-                size_bytes: 2048,
+                size_bytes: Some(2048),
                 page_count: Some(4),
             },
         );
         doc.chat = Some(ChatId(2));
-        let mut link = item(
-            4,
-            MediaKind::Link { url: "https://example.com/a".to_string(), title: String::new() },
-        );
+        let mut link =
+            item(4, MediaKind::Link { url: "https://example/a".to_string(), title: String::new() });
         link.chat = Some(ChatId(2));
         vec![photo, video, doc, link]
     }
@@ -7560,7 +7647,7 @@ mod tests {
             photo.id.0,
             MediaKind::Document {
                 name: "report.pdf".to_string(),
-                size_bytes: 2048,
+                size_bytes: Some(2048),
                 page_count: None,
             },
         );
@@ -7623,7 +7710,11 @@ mod tests {
         assert_eq!(
             open_route(&item(
                 3,
-                MediaKind::Document { name: "a.pdf".to_string(), size_bytes: 1, page_count: None }
+                MediaKind::Document {
+                    name: "a.pdf".to_string(),
+                    size_bytes: Some(1),
+                    page_count: None
+                }
             )),
             OpenRoute::Download
         );
@@ -7637,6 +7728,35 @@ mod tests {
         let mut once = item(5, MediaKind::Photo);
         once.view_once = true;
         assert_eq!(open_route(&once), OpenRoute::LocateInChat);
+    }
+
+    #[test]
+    fn captioned_media_stands_on_the_links_tab_beside_its_own() {
+        // Core counts a caption link beside the media:
+        // the photo stands on Photos and Links, counts on
+        // both, opens the viewer from Photos and the link
+        // from Links, and offers Copy link. View-once
+        // surfaces no link anywhere.
+        let mut photo = item(1, MediaKind::Photo);
+        photo.caption = "guide at https://example/a".to_string();
+        photo.link = Some(MediaLink { url: "https://example/a".to_string(), title: String::new() });
+        assert!(GalleryTab::Photos.matches_item(&photo));
+        assert!(GalleryTab::Links.matches_item(&photo));
+        let state = GalleryState::global();
+        let counts = state.counts(std::slice::from_ref(&photo));
+        assert_eq!((counts.photos, counts.links), (1, 1));
+        assert_eq!(open_route_on_tab(&photo, GalleryTab::Photos), OpenRoute::Viewer);
+        assert_eq!(
+            open_route_on_tab(&photo, GalleryTab::Links),
+            OpenRoute::OpenLink("https://example/a".to_string())
+        );
+        assert!(item_menu_rows(&photo, false).contains(&ItemAction::CopyLink));
+        assert!(photo.matches_query("example"));
+        let mut once = photo.clone();
+        once.view_once = true;
+        assert!(!GalleryTab::Links.matches_item(&once));
+        assert_eq!(state.counts(std::slice::from_ref(&once)).links, 0);
+        assert!(!item_menu_rows(&once, false).contains(&ItemAction::CopyLink));
     }
 
     #[test]

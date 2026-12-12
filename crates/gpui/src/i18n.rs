@@ -4638,7 +4638,7 @@ mod tests {
         // search lane blocked rows name common.unblock
         // in their accessible labels at four sites.
         // 2824 at batch 32: the connect lane bug center
-        // disabled reason names its catalog key. 2843 at
+        // disabled reason names its catalog key. 2845 at
         // batch 33: the bug bundle lane wires nine more
         // bug center catalog fields and the copy-markdown
         // toast lookup, the chat list typing line names
@@ -4647,7 +4647,9 @@ mod tests {
         // and the row tag description through the catalog,
         // and the conversation lane forwarded line names
         // its two catalog keys.
-        assert_eq!(checked, 2843, "statically named lookup keys scanned");
+        // The media lane document fallback names
+        // message.document at two sites.
+        assert_eq!(checked, 2845, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16898,7 +16900,7 @@ mod tests {
         // common.unblock sites add four. 6823 at batch
         // 32: the connect lane bug center disabled
         // reason lookup and its catalog mapping row.
-        // 6858 at batch 33: the bug bundle lane's nine
+        // 6860 at batch 33: the bug bundle lane's nine
         // catalog fields, their mapping rows, and the
         // copy-markdown toast lookup, the chat list typing
         // key at its paint, description and test sites, the
@@ -16906,7 +16908,8 @@ mod tests {
         // resolutions and tests, and the row tag description
         // key, and the conversation lane forwarded line
         // lookups add two.
-        assert_eq!(checked, 6858, "key-shaped literal sites scanned");
+        // The media lane document fallback sites add two.
+        assert_eq!(checked, 6860, "key-shaped literal sites scanned");
     }
 
     #[test]

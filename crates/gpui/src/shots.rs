@@ -2323,41 +2323,45 @@ mod driver {
             let mut media_items = Vec::new();
             for chat in model.chats() {
                 for message in model.messages_for(chat.id) {
+                    // The shell gallery mapping, same
+                    // membership: deleted stands nowhere, a
+                    // carried link rides beside its kind.
+                    if message.deleted {
+                        continue;
+                    }
+                    let link = (!message.view_once)
+                        .then(|| info_dock::gallery_link_url(message))
+                        .flatten()
+                        .map(|url| media::MediaLink {
+                            title: message
+                                .link_preview
+                                .as_ref()
+                                .map(|preview| preview.title.clone())
+                                .unwrap_or_default(),
+                            url,
+                        });
                     let kind = match message.kind {
                         MessageKind::Image => media::MediaKind::Photo,
                         MessageKind::Video => {
                             media::MediaKind::Video { duration_secs: message.video_secs }
                         }
                         MessageKind::Document => media::MediaKind::Document {
-                            name: message.body.clone(),
-                            size_bytes: 0,
+                            name: message.document_name.clone().unwrap_or_default(),
+                            size_bytes: None,
                             page_count: None,
                         },
-                        MessageKind::Text => {
-                            // A carried link preview names
-                            // the link and its title exactly;
-                            // only a previewless body falls
-                            // back to the first URL it states.
-                            let (url, title) = match &message.link_preview {
-                                Some(preview) => (preview.url.clone(), preview.title.clone()),
-                                None => {
-                                    let Some(url) = message
-                                        .body
-                                        .split_whitespace()
-                                        .find(|word| word.starts_with("http"))
-                                    else {
-                                        continue;
-                                    };
-                                    (url.to_owned(), String::new())
-                                }
-                            };
-                            media::MediaKind::Link { url, title }
-                        }
-                        MessageKind::Voice
+                        MessageKind::Text
+                        | MessageKind::Voice
                         | MessageKind::Location
                         | MessageKind::Poll
                         | MessageKind::Event
-                        | MessageKind::Notice => continue,
+                        | MessageKind::Notice => match &link {
+                            Some(link) => media::MediaKind::Link {
+                                url: link.url.clone(),
+                                title: link.title.clone(),
+                            },
+                            None => continue,
+                        },
                     };
                     let mut item = media::MediaItem::photo(
                         message.id.0,
@@ -2370,12 +2374,16 @@ mod driver {
                     item.chat = Some(chat.id);
                     item.chat_name = chat.name.clone();
                     item.caption = match message.kind {
-                        MessageKind::Image | MessageKind::Video => message.body.clone(),
+                        MessageKind::Image | MessageKind::Video | MessageKind::Document => {
+                            message.body.clone()
+                        }
                         _ => String::new(),
                     };
                     item.kind = kind;
+                    item.link = link;
                     item.starred = message.starred;
                     item.mine = matches!(message.sender, Sender::Me);
+                    item.apply_message_media(message);
                     media_items.push((message.sent_at, item));
                 }
             }

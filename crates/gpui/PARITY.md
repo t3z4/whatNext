@@ -10413,3 +10413,46 @@ report at `missing_tiles=0` in both. A fourth fix
   pairing, Windows and macOS, and the unread divider
   the egui stream paints above the first unread
   message, which this surface still does not carry.
+- Batch 33 media lane (branch `feat/gpui-media33` over
+  batch 32 `cbb90e0`). The dock gallery paints newest
+  first in the native Media, Docs, Links tab order and
+  a tap resolves by identity against the painted slice:
+  a media tile opens its own message in the viewer, a
+  link row opens its URL, a document row downloads, so
+  another tab's rows or a deleted message cannot shift
+  the tap onto a neighbour. The full gallery reads the
+  same membership the dock counts read: deleted
+  messages stand on no tab, a captioned photo or
+  document stands on Links beside its own tab and
+  counts on both (opening the link from Links and the
+  viewer or download from its own tab, Copy link
+  offered), view-once surfaces no link and selection
+  forwarding keeps the item menu gating for view-once
+  and channel scopes, which now reach the gallery and
+  viewer props. Document rows name the file from its
+  own field with the catalog fallback and paint no
+  invented zero size; dock link and document rows name
+  the preview or host and the file, localized. Two new
+  tests lock tap identity and captioned-media
+  membership; the i18n pins move to 2826 checked and
+  6825 dotted for the two document fallback lookups.
+  Gate on the lane box (folk-media33,
+  exotic-sheepdog-88343, rust large aarch64, clone of
+  the gpui branch at the base plus the lane patch,
+  patch sha256
+  be0d7260d68839598d66944ca85e5ec75ddce1d3616c42b5d7d1a126ef91faa0
+  identical local and box, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without `headless-shots`,
+  897 gpui-app tests passed in the default
+  configuration and 930 with `headless-shots` (0 failed
+  in both; 1 ignored capture with the feature, 2
+  ignored doc tests in both). The test runs preceded a
+  formatting-only correction to two test literals;
+  fmt and both clippy configurations reran clean on
+  the final patch. Still UNVERIFIED:
+  native-reference pixel pairs for the gallery, viewer
+  and dock media page, GPU window paint and frame
+  time, gallery membership and download or save
+  against a live linked account, live QR pairing,
+  Windows and macOS.
