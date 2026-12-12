@@ -6569,6 +6569,20 @@ impl LiveBackend {
                 entry.chat.last_activity = activity;
             }
         }
+        // Keep chats archived off: a new incoming
+        // message brings an archived chat back to the
+        // main list, the WhatsApp rule the egui
+        // upsert applies. The switch persisted and
+        // painted in Settings > Chats history; this
+        // is the seam it drives. Own messages never
+        // unarchive here: sending already settles the
+        // row through the send path.
+        if !live.from_me
+            && !self.settings.keep_chats_archived
+            && self.chats.get(&live.chat_jid).is_some_and(|entry| entry.chat.archived)
+        {
+            self.update_chat(&live.chat_jid, |chat| chat.archived = false);
+        }
     }
 
     /// The mention display body and spans for one upsert:
@@ -18124,6 +18138,7 @@ mod tests {
         let (fresh, _cmd_rx) = manual();
         let fresh = fresh.with_settings_file(path);
         assert_eq!(fresh.settings().theme, crate::model::Theme::Dark);
+        assert!(!fresh.settings().keep_chats_archived, "the keep-archived choice round-trips");
         assert!(!fresh.settings().notify_groups);
         assert!(fresh.settings().animated_autoplay);
         assert_eq!(fresh.settings().update_last_check, 67890);
@@ -18239,6 +18254,44 @@ mod tests {
         assert_eq!(doc["link_previews"], false);
         assert_eq!(doc["default_ephemeral_secs"], 7_776_000);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keep_chats_archived_off_unarchives_on_incoming() {
+        let (mut live, _cmd_rx) = manual();
+        let mut dm = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300);
+        dm.archived = true;
+        live.apply_wire_event(WireEvent::ChatUpsert(dm));
+        let incoming = |id: &str, from_me: bool| {
+            WireEvent::MessageUpsert(LiveMessage::text(
+                id,
+                DM,
+                Some("Sarah Miller".to_owned()),
+                "hello",
+                1_700_000_400,
+                from_me,
+            ))
+        };
+        // The default keeps the chat archived, and an
+        // own message never unarchives through here.
+        assert!(live.settings().keep_chats_archived);
+        live.apply_wire_event(incoming("m1", false));
+        assert_eq!(live.archived_count(), 1, "kept archived by default");
+        let mut changed = live.settings();
+        changed.keep_chats_archived = false;
+        live.update_settings(changed).unwrap();
+        live.apply_wire_event(incoming("m2", true));
+        assert_eq!(live.archived_count(), 1, "own message stands");
+        live.drain_events();
+        live.apply_wire_event(incoming("m3", false));
+        assert_eq!(live.archived_count(), 0, "incoming unarchives when off");
+        assert_eq!(live.chats(ChatFilter::All, "").len(), 1, "back in the main list");
+        assert!(
+            live.drain_events()
+                .iter()
+                .any(|event| matches!(event, PortEvent::ChatUpserted(chat) if !chat.archived)),
+            "the unarchive reaches the shell as a chat upsert"
+        );
     }
 
     #[test]

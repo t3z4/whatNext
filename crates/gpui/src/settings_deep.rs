@@ -1900,7 +1900,10 @@ impl SettingsDeepState {
                 true
             }
             SettingsAction::SetCacheScale(percent) => {
-                self.cache_scale = percent.clamp(50, 400);
+                if !matches!(percent, 50 | 100 | 200 | 400) {
+                    return false;
+                }
+                self.cache_scale = percent;
                 true
             }
             SettingsAction::SetAccent(accent) => {
@@ -8368,6 +8371,10 @@ mod tests {
         assert!(state.apply(SettingsAction::SetMediaQuality(2048)));
         assert_eq!(state.media_quality_px, 2048);
         assert!(!state.apply(SettingsAction::SetMediaQuality(4096)), "unoffered quality");
+        assert!(state.apply(SettingsAction::SetCacheScale(200)));
+        assert_eq!(state.cache_scale, 200);
+        assert!(!state.apply(SettingsAction::SetCacheScale(150)), "unoffered cache scale");
+        assert_eq!(state.cache_scale, 200, "the standing cache scale keeps painting");
         assert!(state.animations);
         assert!(state.apply(SettingsAction::Toggle(SettingToggle::Animations)));
         assert!(!state.animations);

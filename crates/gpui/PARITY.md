@@ -28,7 +28,7 @@ the evidence; this table only summarises it honestly.
 | Channels followed owned, directory, channel admin | Coded; directory fetch and report flow have no backend call yet |
 | Communities list, create, join, community view | Coded; live community wire UNVERIFIED |
 | Calls list, dialpad, favorites, link join send, call overlay | Coded; live call media UNVERIFIED |
-| Settings profile privacy chats notifications appearance help | Coded; some advanced rows persist without a GPUI lever yet |
+| Settings profile privacy chats notifications appearance help | Coded, headless-proven; every persisted advanced row has a GPUI lever (batch 30), keep chats archived applies on incoming (batch 31) |
 | Custom theme, app lock rotary PIN, advanced, shortcuts, about | Coded, headless-proven |
 | Search in chat, global search, starred, labels, blocked | Coded; archive-backed search needs the archive feature |
 | Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement have no contract command |
@@ -9595,3 +9595,35 @@ report at `missing_tiles=0` in both. A fourth fix
   paint layout only; native-reference pixel pairs, the
   paint in a real GPU window, live QR pairing, and Windows
   and macOS stand unproven.
+- Batch 31 settings lane (branch `feat/gpui-settings31`
+  over batch 30 `910e962`): the persisted settings rows
+  stand audited against their seams. The advanced page
+  rows batch 30 landed each drive a real seam (render
+  scale, frame cap, animations, debug logging, media
+  cap, cache scale), and the cache scale pick now
+  settles only inside its offered set (50, 100, 200,
+  400) like the other advanced choices, instead of
+  clamping a value the page cannot show. The one
+  persisted switch whose seam was missing is Keep
+  chats archived: it painted and persisted, and the
+  demo model applied it, but the live message upsert
+  never did. With the switch off, a new incoming
+  message now unarchives its chat back to the main
+  list through the live upsert, the WhatsApp rule the
+  egui upsert applies, and the unarchive reaches the
+  shell as a chat upsert; own messages never unarchive
+  through this seam, and the default keeps the chat
+  archived. Gate once on the lane box
+  (trusted-bobcat-57467, fresh clone at the base plus
+  the lane patch, diff sha256 identical local and box,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 879 gpui-app tests
+  passed in the default configuration and 911 with
+  `headless-shots` (0 failed in both; 1 ignored capture
+  with the feature, 2 ignored doc tests in both). No
+  capture run: no paint changed, the switch already
+  painted. Still UNVERIFIED: the unarchive against a
+  live linked account, native-reference pixel pairs,
+  GPU window paint, live QR pairing, and Windows and
+  macOS.
