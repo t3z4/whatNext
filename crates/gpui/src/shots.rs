@@ -2375,6 +2375,7 @@ mod driver {
                     item.link = link;
                     item.starred = message.starred;
                     item.mine = matches!(message.sender, Sender::Me);
+                    item.in_channel = chat.is_channel();
                     item.apply_message_media(message);
                     media_items.push((message.sent_at, item));
                 }
@@ -3279,7 +3280,6 @@ mod driver {
                         item,
                         strip: &strip,
                         width: 1000.0,
-                        in_channel: false,
                         playback: None,
                         locale: self.locale,
                     };
@@ -3591,7 +3591,6 @@ mod driver {
                         item: &item,
                         strip: &strip,
                         width: 1000.0,
-                        in_channel: false,
                         playback: Some(&playback),
                         locale: self.locale,
                     };

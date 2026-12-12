@@ -267,6 +267,14 @@ pub struct MediaItem {
     pub view_once: bool,
     /// Sent by me; drives the Delete row outside channels.
     pub mine: bool,
+    /// The item's own chat is a channel. The global
+    /// gallery mixes chats, so this standing rides the
+    /// item itself: a channel post standing in the
+    /// global gallery keeps the channel gating (no
+    /// forward, no star, delete only for mine) instead
+    /// of borrowing the scope's, the egui gallery menu
+    /// rule read against the message's own chat.
+    pub in_channel: bool,
 }
 
 // `ImageSource` has no `Debug`; report only whether a source
@@ -289,6 +297,7 @@ impl std::fmt::Debug for MediaItem {
             .field("starred", &self.starred)
             .field("view_once", &self.view_once)
             .field("mine", &self.mine)
+            .field("in_channel", &self.in_channel)
             .finish()
     }
 }
@@ -313,6 +322,7 @@ impl MediaItem {
             starred: false,
             view_once: false,
             mine: false,
+            in_channel: false,
         }
     }
 
@@ -768,38 +778,68 @@ impl ItemAction {
     }
 }
 
+/// Whether one item may be forwarded from the
+/// gallery: view-once is never forwarded and channels
+/// carry no forward, the egui gallery menu rule. The
+/// item menu, the viewer header and the selection
+/// forward all read this one gate, so no door
+/// forwards what another hides.
+#[must_use]
+pub const fn forward_eligible(item: &MediaItem) -> bool {
+    !item.view_once && !item.in_channel
+}
+
+/// Whether one item may be starred from the gallery
+/// item menu: channels carry no star. The viewer
+/// header paints the star stricter still, never over
+/// a view-once stage.
+#[must_use]
+pub const fn star_eligible(item: &MediaItem) -> bool {
+    !item.in_channel
+}
+
+/// Whether one item may be downloaded from the
+/// gallery: view-once is never downloaded, the egui
+/// gallery menu rule.
+#[must_use]
+pub const fn download_eligible(item: &MediaItem) -> bool {
+    !item.view_once
+}
+
 /// Whether one item may be deleted from the gallery at
 /// all: mine anywhere, anyone's outside channels, the
 /// egui gallery menu rule. The item menu, the viewer
 /// overflow and the selection delete all read this one
 /// gate, so no door deletes what another hides.
 #[must_use]
-pub const fn delete_eligible(item: &MediaItem, in_channel: bool) -> bool {
-    item.mine || !in_channel
+pub const fn delete_eligible(item: &MediaItem) -> bool {
+    item.mine || !item.in_channel
 }
 
 /// Which menu rows one item offers, the egui gallery's gating:
 /// view-once is never forwarded or downloaded, channels carry
 /// no forward, star or delete-for-me, and Delete shows only
 /// when a delete form applies (mine anywhere, anyone's
-/// outside channels).
+/// outside channels). The channel standing is the item's
+/// own, so a channel post in the global gallery gates
+/// exactly as it does in its channel scope.
 #[must_use]
-pub fn item_menu_rows(item: &MediaItem, in_channel: bool) -> Vec<ItemAction> {
+pub fn item_menu_rows(item: &MediaItem) -> Vec<ItemAction> {
     let mut rows = vec![ItemAction::Open];
-    if !item.view_once && !in_channel {
+    if forward_eligible(item) {
         rows.push(ItemAction::Forward);
     }
-    if !in_channel {
+    if star_eligible(item) {
         rows.push(ItemAction::ToggleStar);
     }
-    if !item.view_once {
+    if download_eligible(item) {
         rows.push(ItemAction::Download);
     }
     if item.link_payload().is_some() {
         rows.push(ItemAction::CopyLink);
     }
     rows.push(ItemAction::ShowInChat);
-    if delete_eligible(item, in_channel) {
+    if delete_eligible(item) {
         rows.push(ItemAction::Delete);
     }
     rows
@@ -839,12 +879,12 @@ impl ViewerOverflow {
 /// channels). An empty list paints no overflow button
 /// at all rather than a sheet with nothing in it.
 #[must_use]
-pub fn viewer_overflow_rows(item: &MediaItem, in_channel: bool) -> Vec<ViewerOverflow> {
+pub fn viewer_overflow_rows(item: &MediaItem) -> Vec<ViewerOverflow> {
     let mut rows = Vec::new();
-    if item.mine && !in_channel {
+    if item.mine && !item.in_channel {
         rows.push(ViewerOverflow::MessageInfo);
     }
-    if delete_eligible(item, in_channel) {
+    if delete_eligible(item) {
         rows.push(ViewerOverflow::DeleteForMe);
     }
     rows
@@ -3279,8 +3319,6 @@ pub struct GalleryProps<'a> {
     pub items: &'a [MediaItem],
     /// Content width the grid sizes off, padding excluded.
     pub width: f32,
-    /// The scope is a channel: menu gating follows.
-    pub in_channel: bool,
     /// Playback facts while the caller's player stands
     /// on the viewer's video item.
     pub playback: Option<&'a crate::status::VideoPlayback>,
@@ -3293,15 +3331,7 @@ impl<'a> GalleryProps<'a> {
     /// A gallery at drawer content width, not a channel.
     #[must_use]
     pub fn new(theme: Theme, state: &'a GalleryState, items: &'a [MediaItem]) -> Self {
-        Self {
-            theme,
-            state,
-            items,
-            width: 376.0,
-            in_channel: false,
-            playback: None,
-            locale: Locale::default(),
-        }
+        Self { theme, state, items, width: 376.0, playback: None, locale: Locale::default() }
     }
 }
 
@@ -3320,8 +3350,6 @@ pub struct ViewerProps<'a> {
     pub strip: &'a [&'a MediaItem],
     /// Stage width the seek bar and photo size off.
     pub width: f32,
-    /// The scope is a channel: menu gating follows.
-    pub in_channel: bool,
     /// Playback facts while the caller's player stands
     /// on this video item; `None` paints the poster
     /// with its play disc, the pre-fetch stage.
@@ -4036,7 +4064,6 @@ pub fn render_gallery<T: 'static>(
                 item,
                 strip: &strip,
                 width: props.width,
-                in_channel: props.in_channel,
                 playback: props.playback,
                 locale: props.locale,
             };
@@ -4920,7 +4947,7 @@ fn item_menu<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let rows: Vec<AnyElement> = item_menu_rows(item, props.in_channel)
+    let rows: Vec<AnyElement> = item_menu_rows(item)
         .iter()
         .enumerate()
         .map(|(index, action)| {
@@ -5103,7 +5130,7 @@ fn viewer_header<T: 'static>(
         // them, and a channel carries no star or forward,
         // the item menu's rule. The star's label flips
         // with the item, as the egui bar's does.
-        .when(!item.view_once && !props.in_channel, |header| {
+        .when(forward_eligible(item), |header| {
             header.child(icon_button(
                 theme,
                 "media-viewer-star",
@@ -5129,7 +5156,7 @@ fn viewer_header<T: 'static>(
                 on_action,
             ))
         })
-        .when(!item.view_once && !props.in_channel, |header| {
+        .when(forward_eligible(item), |header| {
             header.child(icon_button(
                 theme,
                 "media-viewer-forward",
@@ -5142,7 +5169,7 @@ fn viewer_header<T: 'static>(
                 on_action,
             ))
         })
-        .when(!viewer_overflow_rows(item, props.in_channel).is_empty(), |header| {
+        .when(!viewer_overflow_rows(item).is_empty(), |header| {
             header.child(icon_button(
                 theme,
                 "media-viewer-overflow",
@@ -5184,7 +5211,7 @@ fn viewer_overflow_menu<T: 'static>(
 ) -> Option<Stateful<Div>> {
     let theme = props.theme;
     let colors = theme.colors;
-    let rows = viewer_overflow_rows(props.item, props.in_channel);
+    let rows = viewer_overflow_rows(props.item);
     if rows.is_empty() {
         return None;
     }
@@ -7976,29 +8003,95 @@ mod tests {
         // Mine outside a channel: both rows, info first,
         // the egui sheet's order.
         assert_eq!(
-            viewer_overflow_rows(&mine, false),
+            viewer_overflow_rows(&mine),
             vec![ViewerOverflow::MessageInfo, ViewerOverflow::DeleteForMe]
         );
         // Mine in a channel: info leaves with the
         // receipts it would read, delete-for-me stays.
-        assert_eq!(viewer_overflow_rows(&mine, true), vec![ViewerOverflow::DeleteForMe]);
+        // The standing rides the item, so the same rows
+        // answer in the global gallery and the channel
+        // scope alike.
+        let mut mine_channel = mine.clone();
+        mine_channel.in_channel = true;
+        assert_eq!(viewer_overflow_rows(&mine_channel), vec![ViewerOverflow::DeleteForMe]);
         // Theirs outside a channel: no info over a
         // received message, delete-for-me stands.
         let theirs = item(2, MediaKind::Photo);
-        assert_eq!(viewer_overflow_rows(&theirs, false), vec![ViewerOverflow::DeleteForMe]);
+        assert_eq!(viewer_overflow_rows(&theirs), vec![ViewerOverflow::DeleteForMe]);
         // Theirs in a channel: no row applies, so the
         // header paints no overflow button at all.
-        assert!(viewer_overflow_rows(&theirs, true).is_empty());
+        let mut theirs_channel = theirs.clone();
+        theirs_channel.in_channel = true;
+        assert!(viewer_overflow_rows(&theirs_channel).is_empty());
         // The one gate every gallery delete door reads.
-        assert!(delete_eligible(&mine, true));
-        assert!(delete_eligible(&theirs, false));
-        assert!(!delete_eligible(&theirs, true));
+        assert!(delete_eligible(&mine_channel));
+        assert!(delete_eligible(&theirs));
+        assert!(!delete_eligible(&theirs_channel));
         // Stepping closes an open sheet, so its rows
         // never act on the neighbour it opened beside.
         let mut viewer = ViewerState::open(MediaId(1));
         viewer.overflow_open = true;
         assert!(viewer.next(&[MediaId(1), MediaId(2)]));
         assert!(!viewer.overflow_open);
+    }
+
+    #[test]
+    fn item_gates_read_the_items_own_channel_standing() {
+        // A channel post standing in the global gallery
+        // keeps the channel gating whole: no forward,
+        // no star, download stands, delete only for
+        // mine, the egui gallery menu rows.
+        let mut theirs = item(1, MediaKind::Photo);
+        theirs.in_channel = true;
+        assert!(!forward_eligible(&theirs));
+        assert!(!star_eligible(&theirs));
+        assert!(download_eligible(&theirs));
+        assert_eq!(
+            item_menu_rows(&theirs),
+            vec![ItemAction::Open, ItemAction::Download, ItemAction::ShowInChat]
+        );
+        let mut mine = theirs.clone();
+        mine.mine = true;
+        assert_eq!(
+            item_menu_rows(&mine),
+            vec![
+                ItemAction::Open,
+                ItemAction::Download,
+                ItemAction::ShowInChat,
+                ItemAction::Delete
+            ]
+        );
+        // View-once outside a channel: never forwarded
+        // or downloaded, the star stands in the menu.
+        let mut sealed = item(2, MediaKind::Photo);
+        sealed.view_once = true;
+        assert!(!forward_eligible(&sealed));
+        assert!(star_eligible(&sealed));
+        assert!(!download_eligible(&sealed));
+        assert_eq!(
+            item_menu_rows(&sealed),
+            vec![
+                ItemAction::Open,
+                ItemAction::ToggleStar,
+                ItemAction::ShowInChat,
+                ItemAction::Delete
+            ]
+        );
+        // Plain media outside a channel carries every
+        // row in native order.
+        let plain = item(3, MediaKind::Photo);
+        assert!(forward_eligible(&plain) && star_eligible(&plain) && download_eligible(&plain));
+        assert_eq!(
+            item_menu_rows(&plain),
+            vec![
+                ItemAction::Open,
+                ItemAction::Forward,
+                ItemAction::ToggleStar,
+                ItemAction::Download,
+                ItemAction::ShowInChat,
+                ItemAction::Delete
+            ]
+        );
     }
 
     #[test]
@@ -8134,14 +8227,16 @@ mod tests {
     #[test]
     fn item_menu_gating_matches_the_egui_gallery() {
         let mut photo = item(1, MediaKind::Photo);
-        let rows = item_menu_rows(&photo, false);
+        let rows = item_menu_rows(&photo);
         assert!(rows.contains(&ItemAction::Forward));
         assert!(rows.contains(&ItemAction::Delete), "anyone's outside channels");
         photo.view_once = true;
-        let rows = item_menu_rows(&photo, false);
+        let rows = item_menu_rows(&photo);
         assert!(!rows.contains(&ItemAction::Forward), "view-once never forwards");
         assert!(!rows.contains(&ItemAction::Download), "view-once never downloads");
-        let rows = item_menu_rows(&item(2, MediaKind::Photo), true);
+        let mut channel = item(2, MediaKind::Photo);
+        channel.in_channel = true;
+        let rows = item_menu_rows(&channel);
         assert!(!rows.contains(&ItemAction::Forward), "channels carry no forward");
         assert!(!rows.contains(&ItemAction::ToggleStar), "channels carry no star");
         assert!(!rows.contains(&ItemAction::Delete), "not mine in a channel");
@@ -8739,13 +8834,13 @@ mod tests {
             open_route_on_tab(&photo, GalleryTab::Links),
             OpenRoute::OpenLink("https://example/a".to_string())
         );
-        assert!(item_menu_rows(&photo, false).contains(&ItemAction::CopyLink));
+        assert!(item_menu_rows(&photo).contains(&ItemAction::CopyLink));
         assert!(photo.matches_query("example"));
         let mut once = photo.clone();
         once.view_once = true;
         assert!(!GalleryTab::Links.matches_item(&once));
         assert_eq!(state.counts(std::slice::from_ref(&once)).links, 0);
-        assert!(!item_menu_rows(&once, false).contains(&ItemAction::CopyLink));
+        assert!(!item_menu_rows(&once).contains(&ItemAction::CopyLink));
     }
 
     #[test]

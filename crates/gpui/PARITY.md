@@ -12876,3 +12876,50 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 42 media lane (branch `feat/gpui-media42` over
+  batch 41 `56e2961`), auditing the gallery, viewer and
+  download gates against the egui gallery menu. The
+  channel standing was read off the gallery scope, so a
+  channel post standing in the global gallery painted
+  the outside-channel rows whole: its item menu and the
+  viewer header offered Forward and Star, its Delete row
+  painted for another member's post, and the selection
+  forward carried it into the picker, where the egui
+  menu gates every row against the message's own chat
+  (channels carry no forward, star or delete-for-me,
+  view-once is never forwarded or downloaded). The
+  standing now rides the item itself, mapped from its
+  own chat in the shell and the capture fixture alike,
+  and one gate per action (`forward_eligible`,
+  `star_eligible`, `download_eligible`,
+  `delete_eligible`) backs the item menu rows, the
+  viewer header and overflow, the selection forward and
+  delete, and the item pick revalidation, so no door
+  offers or fires what another hides. A selection with
+  nothing forwardable in it and a gated pick whose item
+  left or turned ineligible toast the media unavailable
+  line instead of settling in silence, the selection
+  delete's rule. The scope-wide channel flag on the
+  gallery and viewer props retires with its last reader.
+  One new test locks the gates and menu rows for a
+  channel post, a view-once item and plain media; no
+  i18n string changed, so the pins stand at 3074 checked
+  and 7365 dotted. Gate on the lane box (folk-media38,
+  becoming-badger-39497, rust large aarch64, https clone
+  reset to `56e2961` plus the lane patch with sha256
+  258d298ee63d257c2171399264bc38b1a919dbe60e5b13c5c08712eb4f10928b
+  identical local and box before this entry, paused
+  after; the first run caught three standing menu tests
+  still naming the retired scope argument, fixed in the
+  patch above): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 974 gpui-app tests passed in
+  the default configuration (973 before, 1 new) and 1015
+  with `headless-shots` (1014 before, 1 new; 0 failed in
+  both, 1 ignored capture with the feature, 2 ignored
+  doc tests in both). No capture run: no standing shot
+  opens a channel item in the global gallery. Still
+  UNVERIFIED: native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, a live channel
+  post in the global gallery against a real account,
+  Windows and macOS.
