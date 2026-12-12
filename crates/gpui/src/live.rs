@@ -479,7 +479,7 @@ use crate::backend::{
 };
 use crate::model::{
     apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, Call, CallDirection,
-    CallId, CallKind, Channel, ChannelId, ChannelPoll, ChannelPollOption, ChannelPost,
+    CallId, CallKind, Channel, ChannelId, ChannelInfo, ChannelPoll, ChannelPollOption, ChannelPost,
     ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId, ChatKind, Community, CommunityId,
     CommunityMember, CommunityOtherGroup, ContactMessage, DemoModel, EventMessage, EventRsvp,
     Label, LinkPreview, MediaAutoDownload, Message, MessageId, MessageKind, MessageReceipt,
@@ -1318,6 +1318,12 @@ enum ChatFlag {
 
 struct ChannelEntry {
     channel: Channel,
+    /// The info fetch's payload tail (admin count and
+    /// follower sample), filed by `ChannelInfoFetched`
+    /// and kept across metadata refreshes, which carry
+    /// neither fact: a list refresh must not blank the
+    /// info page's rows back to unknown.
+    info: Option<ChannelInfo>,
 }
 
 /// Wire identity to port id interning, one map pair per kind.
@@ -4372,7 +4378,21 @@ impl LiveBackend {
                     Some(message),
                 );
             }
-            WireEvent::ChannelInfoFetched { info } => self.upsert_channel(info.channel),
+            WireEvent::ChannelInfoFetched { info } => {
+                // The payload tail files beside the
+                // metadata, the egui `channel_infos` map:
+                // dropping it left the info page's admin
+                // count and follower sample permanently
+                // unknown while the fetch kept answering.
+                let jid = info.channel.jid.clone();
+                self.upsert_channel(info.channel);
+                if let Some(entry) = self.channels.get_mut(&jid) {
+                    entry.info = Some(ChannelInfo {
+                        admin_count: info.admin_count,
+                        follower_names: info.follower_names,
+                    });
+                }
+            }
             WireEvent::ChannelUnfollowed { jid } => {
                 // The row stands as a guest so it can be
                 // followed again from the same surface;
@@ -4417,6 +4437,10 @@ impl LiveBackend {
                 if let Some(snapshot) = self.channel_snapshot(&jid) {
                     self.pending.push(PortEvent::ChannelUpdated(snapshot));
                 }
+                // The admin count moved: refetch the info
+                // record so the page reads the server's
+                // count, the egui demote rule.
+                let _ = self.send(WireCommand::FetchChannelInfo { jid });
             }
             WireEvent::ChannelOwnershipTransferred { jid, .. } => {
                 // The previous owner stays on as an admin.
@@ -4427,6 +4451,10 @@ impl LiveBackend {
                 if let Some(snapshot) = self.channel_snapshot(&jid) {
                     self.pending.push(PortEvent::ChannelUpdated(snapshot));
                 }
+                // The roles moved: refetch the info record
+                // so the page confirms the server's view,
+                // the egui transfer rule.
+                let _ = self.send(WireCommand::FetchChannelInfo { jid });
             }
             WireEvent::ChannelPictureChanged { jid } => {
                 // Reconcile through the avatar funnel, like
@@ -8099,6 +8127,15 @@ impl LiveBackend {
                 blocked: self.blocked_jids.contains(&live.jid),
                 invite_code: live.invite_code.clone(),
                 chat_id,
+                // The creation day rides the metadata; a
+                // refresh that reports none keeps the day
+                // already known rather than blanking the
+                // info row.
+                created_at: if live.created_at > 0 {
+                    minutes(live.created_at)
+                } else {
+                    previous.map_or(0, |entry| entry.channel.created_at)
+                },
                 // Unread, last post, and activity are roster
                 // facts, merged in channel_snapshot; the values
                 // here are only the fallback before the roster
@@ -8109,6 +8146,7 @@ impl LiveBackend {
                     .map_or_else(String::new, |entry| entry.channel.last_post.clone()),
                 last_activity: previous.map_or(0, |entry| entry.channel.last_activity),
             },
+            info: previous.and_then(|entry| entry.info.clone()),
         };
         self.channels.insert(live.jid.clone(), entry);
         if let Some(snapshot) = self.channel_snapshot(&live.jid) {
@@ -14217,6 +14255,11 @@ impl BackendPort for LiveBackend {
         self.send(WireCommand::FetchChannelInfo { jid })
     }
 
+    fn channel_info(&self, id: ChannelId) -> Option<ChannelInfo> {
+        let jid = self.ids().channel_wire.get(&id).cloned()?;
+        self.channels.get(&jid).and_then(|entry| entry.info.clone())
+    }
+
     fn self_contact(&self) -> Option<(String, String)> {
         let phone = self.own_jid.split('@').next().filter(|user| !user.is_empty())?;
         if !self.own_jid.ends_with("@s.whatsapp.net") {
@@ -17019,6 +17062,50 @@ mod tests {
         ));
     }
 
+    /// The info fetch's payload tail files beside the
+    /// metadata, the egui `channel_infos` parity: the
+    /// admin count, the follower sample and the creation
+    /// day reach the info page, and a later list refresh
+    /// carrying none of them blanks none of them.
+    #[test]
+    fn channel_info_fetch_files_admin_count_followers_and_creation_day() {
+        let (mut live, _cmd_rx) = manual();
+        let listed = |created_at: i64| LiveChannel {
+            jid: CHANNEL.to_owned(),
+            name: "City News".to_owned(),
+            description: String::new(),
+            followers: 10,
+            verified: false,
+            role: backend::LiveChannelRole::Owner,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at,
+        };
+        live.apply_wire_event(WireEvent::ChannelsListed { channels: vec![listed(0)] });
+        let channel_id = live.channels()[0].id;
+        assert_eq!(live.channel_info(channel_id), None, "nothing fetched, nothing invented");
+        assert_eq!(live.channels()[0].created_at, 0);
+
+        live.apply_wire_event(WireEvent::ChannelInfoFetched {
+            info: backend::LiveChannelInfo {
+                channel: listed(1_700_000_000),
+                admin_count: Some(3),
+                follower_names: vec!["Alya".to_owned(), "  ".to_owned(), "Bimo".to_owned()],
+            },
+        });
+        let info = live.channel_info(channel_id).expect("the fetch filed its record");
+        assert_eq!(info.admin_count, Some(3));
+        assert_eq!(info.follower_names, vec!["Alya", "  ", "Bimo"]);
+        assert_eq!(live.channels()[0].created_at, minutes(1_700_000_000));
+
+        // A list refresh reports no creation day and
+        // carries no info tail: both stand.
+        live.apply_wire_event(WireEvent::ChannelsListed { channels: vec![listed(0)] });
+        assert_eq!(live.channel_info(channel_id), Some(info));
+        assert_eq!(live.channels()[0].created_at, minutes(1_700_000_000));
+    }
+
     #[test]
     fn voice_and_edit_dispatch_exactly_and_settle() {
         let (mut live, cmd_rx, chat_id) = seeded();
@@ -17612,6 +17699,13 @@ mod tests {
             user_jid: "10000000002@s.whatsapp.net".to_owned(),
         });
         assert_eq!(live.channels()[0].role, ChannelRole::Admin, "owner stays on as admin");
+        // The transfer refetches the info record, the
+        // egui rule, so the admin count reads the
+        // server's view of the new roles.
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelInfo { ref jid }) if jid == CHANNEL
+        ));
         // A plain admin cannot demote or transfer.
         assert!(live.demote_channel_admin(channel_id, "10000000001@s.whatsapp.net").is_err());
         assert!(cmd_rx.try_recv().is_err());

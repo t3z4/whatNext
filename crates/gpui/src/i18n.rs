@@ -4924,8 +4924,10 @@ mod tests {
         // status count, cross-post and learn more keys
         // through the central catalog, the ten status
         // keys having moved there from the status module
-        // table.
-        assert_eq!(checked, 3099, "statically named lookup keys scanned");
+        // table. 3101 at batch 39: the media lane channel
+        // info creation label names time.today and
+        // time.yesterday through the catalog.
+        assert_eq!(checked, 3101, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17215,8 +17217,10 @@ mod tests {
         // at batch 38: the same 48 retired emoji.name
         // literal sites leave the scan, and the shell
         // lane privacy count, cross-post and learn more
-        // lookup and test sites land.
-        assert_eq!(checked, 7350, "key-shaped literal sites scanned");
+        // lookup and test sites land. 7352 at batch 39:
+        // the media lane channel info creation label
+        // sites land.
+        assert_eq!(checked, 7352, "key-shaped literal sites scanned");
     }
 
     #[test]

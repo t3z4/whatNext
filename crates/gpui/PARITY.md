@@ -12134,3 +12134,40 @@ report at `missing_tiles=0` in both. A fourth fix
   this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 39 media lane (branch `feat/gpui-media39` over
+  batch 38 `27fb822`), auditing the channel info and
+  admin surfaces against the egui channel dock. The
+  admin form stood at parity: the follower-activity
+  mute, the seeded edit delta, the picture change and
+  removal, and the owner demote and transfer confirms.
+  One real defect settled: the info page could never
+  paint its facts. The live adapter dropped the
+  `ChannelInfoFetched` payload tail (admin count and
+  follower sample) and the metadata creation day, the
+  shell passed no admin count, no followers and a
+  media count of zero, opening the info page never
+  asked for the fetch, and its media row opened the
+  global gallery. The info record now files beside the
+  metadata and survives list refreshes, the creation
+  day rides the channel record and labels in the egui
+  `fmt_day` words, the shell feeds the admin count,
+  the follower sample and the roster chat media total
+  to the page, opening info asks for the fetch the
+  egui `open_channel_info` way, a demote or transfer
+  refetches it, and the media row scopes the gallery
+  to the channel chat. A live test pins the filed
+  record and its survival across a refresh, and the
+  i18n pins move to 3101 checked and 7352 dotted for
+  the creation label sites. Gate on the lane box
+  (folk-media38, becoming-badger-39497, rust large
+  aarch64, https clone reset to `27fb822` plus the
+  lane patch with sha256
+  c24f49c9468d72068fb0a183845bd4aab8163905b69829e809fd8a8ce4d6064f
+  identical local and box, paused after): fmt
+  `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 951
+  gpui-app tests passed (0 failed, 2 ignored doc
+  tests). Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, a live channel info fetch against a real
+  account, Windows and macOS.
