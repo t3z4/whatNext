@@ -258,6 +258,7 @@ pub fn visible_text(message: &Message) -> &str {
         | MessageKind::Unsupported
         | MessageKind::Poll
         | MessageKind::Event
+        | MessageKind::Order
         | MessageKind::Notice => "",
     }
 }
@@ -343,6 +344,7 @@ mod tests {
             poll: None,
             contact: None,
             event: None,
+            order: None,
             link_preview: None,
             notice: None,
             display_body: None,

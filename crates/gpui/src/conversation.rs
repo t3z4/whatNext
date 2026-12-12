@@ -363,6 +363,9 @@ pub enum ConversationAction {
     /// The event join link row tapped: open it in the
     /// system handler, on this click only.
     OpenJoinLink(MessageId),
+    /// An order card tapped: open its details, the egui
+    /// order bubble click.
+    OpenOrder(MessageId),
     /// A link run inside a body or caption tapped: the
     /// message and the link's index in body order. The
     /// owner resolves the URL from the raw body and hands
@@ -1082,6 +1085,7 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                     | MessageKind::Unsupported
                     | MessageKind::Poll
                     | MessageKind::Event
+                    | MessageKind::Order
                     | MessageKind::Notice => None,
                 };
                 match label {
@@ -3033,6 +3037,7 @@ fn message_body<T: 'static>(
         MessageKind::Contact => contact_body(theme, row, locale, room, weak, on_action),
         MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
         MessageKind::Event => event_body(theme, row, locale, room, weak, on_action),
+        MessageKind::Order => order_body(theme, row, locale, room, weak, on_action),
         // Notices paint their own rows in
         // `message_row` and never reach the bubble
         // body; the text fallback keeps the match
@@ -4155,6 +4160,88 @@ fn contact_body<T: 'static>(
         );
     }
     body
+}
+
+/// Order card body, the egui card anatomy whole: a disc
+/// with the receipt glyph, the title, and the summary
+/// line under it. The whole card is the click target
+/// and opens the order details.
+fn order_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    room: StreamRoom,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let Some(order) = &message.order else {
+        return text_body(theme, row, weak, on_action, None);
+    };
+    let id = message.id;
+    let summary = crate::business::order_summary_line(
+        order.item_count,
+        order.total_amount_1000,
+        &order.currency,
+        &order.status,
+        locale,
+    );
+    let weak_click = weak.clone();
+    div().child(
+        a11y::button(format!("{}, {}", i18n::t("business.order", locale), summary))
+            .apply(
+                div()
+                    .id(("order-card", id.0 as usize))
+                    .w(px(card_width_for_pane(CONTACT_W, room.pane_width, room.extra)))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s2))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .size(px(26.0))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(inner_fill(theme, message.is_outgoing()).gpui())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icons::element_resting(
+                                Icon::Receipt,
+                                icons::SIZE_ROW,
+                                colors.text_primary,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(theme.type_scale.body))
+                                    .line_height(px(theme.type_scale.leading_body))
+                                    .child(i18n::t("business.order", locale)),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(theme.type_scale.caption))
+                                    .text_color(colors.text_secondary.gpui())
+                                    .child(summary),
+                            ),
+                    ),
+            )
+            .on_click(move |_event, _window, app| {
+                let _ = weak_click.update(app, |this, cx| {
+                    cx.stop_propagation();
+                    on_action(this, ConversationAction::OpenOrder(id), cx);
+                });
+            }),
+    )
 }
 
 /// Poll body, the egui card anatomy whole: semibold

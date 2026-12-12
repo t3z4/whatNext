@@ -10075,6 +10075,7 @@ impl Shell {
                 | ConversationAction::EventRsvp(..)
                 | ConversationAction::EventGuests(..)
                 | ConversationAction::OpenJoinLink(_)
+                | ConversationAction::OpenOrder(_)
                 | ConversationAction::OpenPreviewLink(_)
                 | ConversationAction::OpenNotice(_)
                 | ConversationAction::OpenEncryptionNotice => return,
@@ -10172,6 +10173,21 @@ impl Shell {
                     .filter(|link| !link.trim().is_empty())
                 {
                     platform::open_external_target(&link);
+                }
+            }
+            ConversationAction::OpenOrder(id) => {
+                // The card opens the order details page
+                // and asks the details fetch, the egui
+                // order dialog's landing.
+                if let Some(message) = self.open_message(id) {
+                    if let Some(order) = message.order {
+                        let _ =
+                            self.backend.request_business_order(message.chat_id, &order.order_id);
+                        self.drain_backend_events();
+                        self.business_state.open_order_id = Some(order.order_id);
+                        self.business_state.page = business::BusinessPage::OrderDetail;
+                        self.go(Destination::Business, cx);
+                    }
                 }
             }
             ConversationAction::OpenLink(id, index) => {
@@ -17099,6 +17115,7 @@ impl Shell {
                     | MessageKind::Unsupported
                     | MessageKind::Poll
                     | MessageKind::Event
+                    | MessageKind::Order
                     | MessageKind::Notice => match &link {
                         Some(link) => media::MediaKind::Link {
                             url: link.url.clone(),
@@ -18001,6 +18018,12 @@ impl Shell {
         }
         self.end_caption_edit();
         self.attach_state.close();
+        // A row the open chat disables answers nothing,
+        // however the pick arrived.
+        if self.attach_disabled().contains(&kind) {
+            cx.notify();
+            return;
+        }
         // Every attach kind lands in the composer
         // column, as a picker or a staged tray: with
         // the column unpainted the pick dismisses
@@ -21199,6 +21222,21 @@ impl Shell {
         );
     }
 
+    /// Attach rows the open chat disables: a channel
+    /// offers no location, contact or event post, the
+    /// egui attach menu's channel rule.
+    fn attach_disabled(&self) -> &'static [AttachKind] {
+        let in_channel = self
+            .open_chat
+            .and_then(|id| self.model().chat(id))
+            .is_some_and(|chat| chat.kind == ChatKind::Channel);
+        if in_channel {
+            &AttachKind::CHANNEL_DISABLED
+        } else {
+            &[]
+        }
+    }
+
     fn attach_requested(&mut self, cx: &mut Context<Self>) {
         // The menu hangs off the composer and its
         // picks stage into the tray beside it, so
@@ -21219,7 +21257,7 @@ impl Shell {
             return;
         }
         self.end_caption_edit();
-        self.attach_state.open_first(&[]);
+        self.attach_state.open_first(self.attach_disabled());
         self.focus_return = self.focus_stop.clone();
         self.focus_stop = Some("media-attach".to_owned());
         self.pending_focus = PendingFocus::Shell;
@@ -23303,7 +23341,7 @@ impl Shell {
 
         if top_layer == Some(EscapeLayer::AttachMenu) {
             if let Some(nav) = nav {
-                if let Some(kind) = self.attach_state.handle_key(nav, &[]) {
+                if let Some(kind) = self.attach_state.handle_key(nav, self.attach_disabled()) {
                     self.on_attach_kind(kind, cx);
                 } else if nav == NavKey::Escape {
                     self.escape(cx);
@@ -26929,7 +26967,7 @@ impl Shell {
         let props = media::AttachProps {
             theme,
             state: &self.attach_state,
-            disabled: &[],
+            disabled: self.attach_disabled(),
             locale: self.locale,
         };
         Some(
@@ -28807,7 +28845,7 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         MessageKind::Contact => search::HitKind::Contact,
         MessageKind::Unsupported => search::HitKind::Text,
         MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
-        MessageKind::Text | MessageKind::Notice => search::HitKind::Text,
+        MessageKind::Text | MessageKind::Order | MessageKind::Notice => search::HitKind::Text,
     }
 }
 

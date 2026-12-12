@@ -1242,6 +1242,12 @@ impl AttachKind {
         }
     }
 
+    /// Rows a channel disables: location, contact and
+    /// event posts have no channel command behind them,
+    /// the egui attach menu's channel rule. Media,
+    /// documents, camera, audio and polls stay.
+    pub const CHANNEL_DISABLED: [Self; 3] = [Self::Location, Self::Contact, Self::Event];
+
     /// Whether picking this row opens a picker in this module
     /// rather than a platform file or camera dialog.
     #[must_use]
@@ -7539,6 +7545,28 @@ mod tests {
         assert_eq!(AttachKind::ALL[attach.highlighted.unwrap()], AttachKind::Audio);
         assert_eq!(attach.handle_key(NavKey::Activate, &disabled), Some(AttachKind::Audio));
         assert!(!attach.open, "picking closes");
+    }
+
+    #[test]
+    fn channel_attach_disables_location_contact_and_event() {
+        // The egui channel rule: media, documents,
+        // camera, audio and polls stay pickable.
+        assert_eq!(
+            AttachKind::CHANNEL_DISABLED,
+            [AttachKind::Location, AttachKind::Contact, AttachKind::Event]
+        );
+        let mut attach = AttachState::default();
+        attach.open_first(&AttachKind::CHANNEL_DISABLED);
+        let mut picked = Vec::new();
+        for _ in 0..AttachKind::ALL.len() {
+            attach.handle_key(NavKey::Down, &AttachKind::CHANNEL_DISABLED);
+            picked.push(AttachKind::ALL[attach.highlighted.unwrap()]);
+        }
+        assert!(
+            picked.iter().all(|kind| !AttachKind::CHANNEL_DISABLED.contains(kind)),
+            "keyboard never lands on a channel-disabled row: {picked:?}"
+        );
+        assert!(picked.contains(&AttachKind::Poll), "polls stay in a channel");
     }
 
     #[test]

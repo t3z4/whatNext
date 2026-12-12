@@ -625,6 +625,29 @@ pub fn order_items_text_in(item_count: u32, locale: Locale) -> String {
     }
 }
 
+/// The order card's summary line: items, total, and the
+/// status word when the spelling is named, the egui
+/// `order_summary_line` whole.
+#[must_use]
+pub fn order_summary_line(
+    item_count: u32,
+    total_amount_1000: i64,
+    currency: &str,
+    status: &str,
+    locale: Locale,
+) -> String {
+    let mut line = format!(
+        "{} \u{b7} {}",
+        order_items_text_in(item_count, locale),
+        format_money(total_amount_1000, currency),
+    );
+    if let Some(word) = OrderStatus::from_wire(status).word_in(locale) {
+        line.push_str(" \u{b7} ");
+        line.push_str(word);
+    }
+    line
+}
+
 /// One order in the orders list, caller-resolved from the
 /// order message payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -6910,6 +6933,16 @@ mod tests {
         assert_eq!(OrderStatus::from_wire("SHIPPED").word(), None);
         assert_eq!(order_items_text(1), "1 item");
         assert_eq!(order_items_text(3), "3 items");
+        // The card summary line, the egui wording: an
+        // unnamed status adds no invented word.
+        assert_eq!(
+            order_summary_line(2, 2000, "IDR", "INQUIRY", Locale::En),
+            "2 items \u{b7} IDR 2 \u{b7} Inquiry"
+        );
+        assert_eq!(
+            order_summary_line(1, 1500, "IDR", "SHIPPED", Locale::En),
+            "1 item \u{b7} IDR 1.50"
+        );
     }
 
     #[test]

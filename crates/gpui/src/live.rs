@@ -2857,6 +2857,7 @@ impl LiveBackend {
                         document_size_bytes: 0,
                         document_page_count: None,
                         event: None,
+                        order: None,
                         link_preview: None,
                         notice: None,
                     },
@@ -7174,6 +7175,23 @@ impl LiveBackend {
                 _ => None,
             },
             event: event_standing_value,
+            order: match &live.kind {
+                LiveMessageKind::Order {
+                    order_id,
+                    item_count,
+                    total_amount_1000,
+                    currency,
+                    status,
+                    ..
+                } => Some(crate::model::OrderMessage {
+                    order_id: order_id.clone(),
+                    item_count: *item_count,
+                    total_amount_1000: *total_amount_1000,
+                    currency: currency.clone(),
+                    status: status.clone(),
+                }),
+                _ => None,
+            },
             // The preview the sender attached rides the
             // upsert whole; a re-upsert that states none
             // keeps the standing card, the voice-played
@@ -8919,10 +8937,10 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         LiveMessageKind::Other(label) => (MessageKind::Text, label.clone()),
         LiveMessageKind::Unsupported(label) => (MessageKind::Unsupported, label.clone()),
         LiveMessageKind::Notice(_) => (MessageKind::Notice, live.body.clone()),
+        LiveMessageKind::Order { .. } => (MessageKind::Order, live.body.clone()),
         LiveMessageKind::Buttons { .. }
         | LiveMessageKind::ListMsg { .. }
         | LiveMessageKind::Carousel { .. }
-        | LiveMessageKind::Order { .. }
         | LiveMessageKind::Unavailable => (MessageKind::Text, live.body.clone()),
     }
 }
@@ -9271,6 +9289,7 @@ impl LiveBackend {
             document_size_bytes: 0,
             document_page_count: None,
             event: None,
+            order: None,
             link_preview: None,
             notice: None,
         };
@@ -9985,6 +10004,7 @@ impl BackendPort for LiveBackend {
             document_size_bytes: 0,
             document_page_count: None,
             event: None,
+            order: None,
             link_preview: None,
             notice: None,
         };
@@ -11248,6 +11268,7 @@ impl BackendPort for LiveBackend {
                         document_size_bytes: 0,
                         document_page_count: None,
                         event: None,
+                        order: None,
                         link_preview: None,
                         notice: None,
                     },
@@ -12078,6 +12099,7 @@ impl BackendPort for LiveBackend {
                             | MessageKind::Contact
                             | MessageKind::Unsupported
                             | MessageKind::Event
+                            | MessageKind::Order
                             | MessageKind::Notice => ChannelPostKind::Unsupported,
                             MessageKind::Poll => ChannelPostKind::Poll,
                         }
@@ -15213,6 +15235,21 @@ mod tests {
             status: "INQUIRY".to_owned(),
         };
         live.apply_wire_event(WireEvent::MessageUpsert(order_message));
+        // The conversation message itself is an order
+        // card, not plain text, with its standing whole.
+        let snapshot = live.snapshot();
+        let card = snapshot
+            .messages_for(chat_id)
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Order)
+            .expect("order message paints as an order card")
+            .clone();
+        let standing = card.order.expect("order standing");
+        assert_eq!(standing.order_id, "order-1");
+        assert_eq!(standing.item_count, 2);
+        assert_eq!(standing.total_amount_1000, 2000);
+        assert_eq!(standing.currency, "IDR");
+        assert_eq!(standing.status, "INQUIRY");
         let orders = live.business_orders();
         assert_eq!(orders.len(), 1);
         assert_eq!(orders[0].peer_name, "Sarah Miller");
