@@ -13909,3 +13909,54 @@ report at `missing_tiles=0` in both. A fourth fix
   pairs, GPU window paint and frame time, the dialog
   under a real window resize, live QR pairing, Windows
   and macOS.
+- Batch 44 integration (the six lanes merged in
+  order: bug bundle, chat list, labels, conversation,
+  media, shell). One real seam defect settled in the
+  parity ledger itself: the shell merge interleaved
+  the media and shell entries where their gate lines
+  read alike, truncating the media entry mid-sentence
+  and standing its tail inside the shell entry; both
+  entries stand whole again in merge order, 333 lines
+  the sum of the six lane entries, no duplicate. The
+  code seams stand clean: the debug banner and
+  inspector, the theme chooser dialog, the category
+  directory and the gallery show-in-chat locate stand
+  beside each other in the shell without touching,
+  the dialog and every deferred overlay peeling
+  Escape before the inspector body screen, the own
+  stamp the chat list lane files from the own
+  addresses and the verified stamp the conversation
+  header badges from ride the same chat record from
+  separate books (a self chat never badges from its
+  own standing, a verified chat never wears the own
+  avatar), and the avatar dispatch order (Meta AI,
+  group, channel, own, person) reads the same in the
+  row and the header facade. The community glyph
+  center the owner ordered on 12 Dec 2026 stands
+  unregressed: no lane touched the rail, and the
+  glyph origin stays `(side - glyph) / 2` on both
+  axes. The i18n pins settle at 3034 checked and
+  7323 dotted, 1829 central keys and 574 GPUI-only,
+  the sum of the lane deltas over the batch 43 pins
+  (chat list +1 each, labels +1 each, shell +2 each,
+  the rest none, no catalog row added). Gate once on
+  the integration box (folk-integration44,
+  talented-treefrog-01772, rust large aarch64, https
+  clone reset to `724dada` plus the integration
+  patch with sha256
+  9aa79aa9828ad0c5c5787ab59fb7d0ac2948360c16fb87163f2db06e81502e87
+  identical local and box, system link libraries,
+  cmake and libdbus installed on the box, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 991 gpui-app
+  tests passed in the default configuration and
+  1036 with `headless-shots` (0 failed in both; 1
+  ignored capture with the feature, 2 ignored doc
+  tests in both). The capture run painted 314
+  shots, every report line at `missing_tiles=0`.
+  Still UNVERIFIED: everything the lane entries
+  above name, none of it re-proven by this gate,
+  which proves the seams only; native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.
