@@ -12261,3 +12261,69 @@ report at `missing_tiles=0` in both. A fourth fix
   pairs, GPU window paint and frame time, live QR
   pairing, a live channel info fetch against a real
   account, Windows and macOS.
+- Batch 39 integration (the six lanes merged in
+  order: bug bundle, chat list, labels, conversation,
+  media, shell). The labels, conversation and shell
+  lanes carried no lane entry, so theirs stands here.
+  Labels: the own profile hours row names the egui
+  schedule templates from the saved stated days
+  (closed, always open, appointments only, selected
+  hours, add hours when none stated) instead of
+  counting draft days the editor pads closed, and the
+  other profile open status reads in the shell locale.
+  Conversation: the slash quick-reply chooser stands
+  in the composer, the egui fragment, match and
+  preview rules whole, Enter picking while it stands,
+  Escape dismissing for that draft, and the shell
+  feeding an empty set whenever the egui gate stands
+  shut. Shell: notifications slice to the egui
+  category pages, four category rows drilling into
+  one-switch pages with the on and off state word,
+  preview before sound before outgoing sound, and the
+  master switch retired from the model, the planner
+  gates and the persisted document, so the category
+  switches are the whole gate. Seam review settled
+  two real defects in the UNVERIFIED lanes: the shell
+  anatomy probe named its own source file as a plain
+  literal, which the dotted key inventory would have
+  refused as a raw key, so it names the file through
+  the same concat the probe already used for the
+  retired keys; and the notification sound captions
+  the gate formatter flagged stand formatted. The
+  other seams stood clean: the bug bundle sync
+  tracker and the shell category gates read different
+  platform records, the chat list locate wash paints
+  over bubbles the conversation chooser never opens,
+  the labels hours templates and the media channel
+  creation label name different catalog rows, and the
+  media channel info record survives beside the bug
+  bundle session summary. The i18n pins settle at
+  3129 checked and 7371 dotted, 1829 central keys and
+  574 GPUI-only, the sum of the lane deltas over the
+  batch 38 pins, the shell lane retiring more
+  statically named lookups than its state words add.
+  Gate on the integration box (folk-integration39,
+  correct-labrador-74455, rust large aarch64, https
+  clone reset to the remote `gpui` head `27fb822`
+  plus the integration patch, final patch sha256
+  2c39edd3cd9a18b05c973f3c2f5a6ba4dd612a1959f55c3667205b3b52da6308
+  identical local and box applied in stages, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first run caught the sound
+  caption formatting and the lookup pin, the final
+  tree re-gated on the same box): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without `headless-shots`,
+  958 gpui-app tests passed in the default
+  configuration and 997 with `headless-shots` (0
+  failed in both; 1 ignored capture with the feature,
+  2 ignored doc tests in both). The capture run
+  painted 314 shots, every report line at
+  `missing_tiles=0`. Still UNVERIFIED: everything the
+  lane entries above name, the labels business hours
+  timezone reading and the conversation draft
+  persistence across restart the lanes left, none of
+  it re-proven by this gate, which proves the seams
+  only; native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS.
