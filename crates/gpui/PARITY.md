@@ -11509,3 +11509,46 @@ report at `missing_tiles=0` in both. A fourth fix
   pairs, GPU window paint and frame time, the lock
   gate and update dialog live in a real window, live
   QR pairing, Windows and macOS.
+- Batch 36 integration (the six lanes above merged
+  one by one in bug bundle, chat list, labels,
+  conversation, media and shell order, the PARITY
+  entries unioned in that order, no cherry-pick).
+  The seam review found no real defect to settle.
+  The labels lists roster already excludes locked
+  chats, so the picker never paints a title the
+  chat list lane folder gate now guards at every
+  door. The bug bundle error voice stands as the
+  only notice change in the batch; no other lane
+  queues a failure as info beside it. The
+  conversation order card names the standing
+  `business.order` catalog row beside the labels
+  lane business rows, one definition in each
+  locale and no duplicate key. The media view-once
+  gate and the conversation channel attach rows
+  touch separate seams, and the shell app lock
+  locale stands apart from the chat folder gate,
+  the shots driver taking both the order kind and
+  the lock gate locale. The i18n pins settle at
+  3122 checked and 7371 dotted, 1816 central keys
+  and 571 GPUI-only, the sum of the lane deltas
+  over the batch 35 pins. Gate once on the
+  integration box (folk-integration36,
+  divine-gecko-31886, rust large aarch64, https
+  clone reset to the remote `gpui` head `a0425c0`
+  plus the integration patch, patch sha256
+  0c806fd0b321e4f57b6649bc1e7bfd2ba71fd4dde70709c4f776f38a5ba1887a
+  identical local and box, system link libraries,
+  cmake and libdbus installed on the box, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 931 gpui-app
+  tests passed in the default configuration and
+  968 with `headless-shots` (0 failed in both; 1
+  ignored capture with the feature, 2 ignored doc
+  tests in both). The capture run painted 314
+  shots, every report line at `missing_tiles=0`.
+  Still UNVERIFIED: everything the lane entries
+  above name, none of it re-proven by this gate,
+  which proves the seams only; native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.
