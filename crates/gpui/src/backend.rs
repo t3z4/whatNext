@@ -2048,13 +2048,17 @@ pub trait BackendPort {
     /// target quotes its kind label alone. A reply target
     /// outside the chat refuses the send whole rather
     /// than sending unquoted behind the reply bar's back.
-    /// Sending unarchives the chat and clears its unread
-    /// count, matching native behaviour.
+    /// `mentions` names the wire addresses the body's
+    /// picked `@<user>` spans mention, the egui send set;
+    /// empty mentions nobody. Sending unarchives the chat
+    /// and clears its unread count, matching native
+    /// behaviour.
     fn send_message(
         &mut self,
         chat_id: ChatId,
         body: &str,
         reply_to: Option<MessageId>,
+        mentions: &[String],
     ) -> BackendResult<MessageId>;
 
     /// Deletes a message for me only: it leaves this
@@ -4777,6 +4781,7 @@ impl BackendPort for DemoBackend {
         chat_id: ChatId,
         body: &str,
         reply_to: Option<MessageId>,
+        mentions: &[String],
     ) -> BackendResult<MessageId> {
         self.require_chat(chat_id)?;
         if body.trim().is_empty() {
@@ -4791,6 +4796,49 @@ impl BackendPort for DemoBackend {
         let had_draft = !self.model.draft(chat_id).is_empty();
         let id =
             self.model.send_reply_to(chat_id, body, reply_to).ok_or(BackendError::EmptyMessage)?;
+        if !mentions.is_empty() {
+            // The demo echo paints the picked spans as
+            // mentions, the live echo's display rule: each
+            // address resolves to its roster label, and
+            // only the standing occurrence paints.
+            let labels: Vec<(String, String)> = mentions
+                .iter()
+                .map(|address| {
+                    let label = self
+                        .groups
+                        .get(&chat_id)
+                        .and_then(|info| {
+                            info.members.iter().find(|member| &member.address == address)
+                        })
+                        .map(|member| member.label.clone())
+                        .unwrap_or_else(|| address.split('@').next().unwrap_or(address).to_owned());
+                    (address.clone(), label)
+                })
+                .collect();
+            if let Some(message) = self.model.message_mut(id) {
+                let mut spans = Vec::new();
+                for (address, label) in &labels {
+                    let user = address.split('@').next().unwrap_or(address);
+                    for text in [format!("@{label}"), format!("@{user}")] {
+                        if let Some(at) =
+                            message.body.match_indices(&text).map(|(at, _)| at).find(|at| {
+                                !spans
+                                    .iter()
+                                    .any(|span: &crate::model::MentionSpan| span.range.start == *at)
+                            })
+                        {
+                            spans.push(crate::model::MentionSpan::new(
+                                text.clone(),
+                                at..at + text.len(),
+                            ));
+                            break;
+                        }
+                    }
+                }
+                spans.sort_by_key(|span| span.range.start);
+                message.mention_spans = spans;
+            }
+        }
         if had_draft {
             self.events.push(BackendEvent::DraftChanged { chat_id, draft: String::new() });
         }
@@ -5339,7 +5387,7 @@ impl BackendPort for DemoBackend {
         if chat.kind != ChatKind::Broadcast {
             return Err(BackendError::Invalid("that chat is not a broadcast list"));
         }
-        self.send_message(chat_id, body, None)
+        self.send_message(chat_id, body, None, &[])
     }
 
     fn privacy_records(&self) -> Vec<PrivacyRecord> {
@@ -7042,7 +7090,7 @@ mod tests {
     fn send_message_emits_events_and_unarchives() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
-        let id = backend.send_message(ChatId(6), "  Back again.  ", None).unwrap();
+        let id = backend.send_message(ChatId(6), "  Back again.  ", None, &[]).unwrap();
         let events = backend.drain_events();
         assert_eq!(events[0], BackendEvent::MessageSent { chat_id: ChatId(6), message_id: id });
         match &events[1] {
@@ -7060,12 +7108,30 @@ mod tests {
     }
 
     #[test]
+    fn send_with_mentions_paints_the_picked_span() {
+        // The demo echo resolves the picked address to
+        // its roster label and paints only that
+        // occurrence, the live display rule.
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        let mentions = vec!["demo:Alya".to_owned()];
+        let id = backend.send_message(ChatId(2), "hi @Alya and @Alya", None, &mentions).unwrap();
+        let sent = backend.messages(ChatId(2)).unwrap().into_iter().find(|m| m.id == id).unwrap();
+        assert_eq!(sent.mention_spans.len(), 1);
+        assert_eq!(sent.mention_spans[0].text, "@Alya");
+        assert_eq!(sent.mention_spans[0].range, 3..8);
+    }
+
+    #[test]
     fn send_refusals_do_not_mutate_or_emit() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
-        assert_eq!(backend.send_message(ChatId(1), "   ", None), Err(BackendError::EmptyMessage));
         assert_eq!(
-            backend.send_message(ChatId(99), "hello", None),
+            backend.send_message(ChatId(1), "   ", None, &[]),
+            Err(BackendError::EmptyMessage)
+        );
+        assert_eq!(
+            backend.send_message(ChatId(99), "hello", None, &[]),
             Err(BackendError::UnknownChat(ChatId(99)))
         );
         assert!(backend.drain_events().is_empty());
@@ -7198,13 +7264,13 @@ mod tests {
     fn reply_pin_and_revoke_writes_mutate_and_emit() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
-        let id = backend.send_message(ChatId(1), "quoted", Some(MessageId(1))).unwrap();
+        let id = backend.send_message(ChatId(1), "quoted", Some(MessageId(1)), &[]).unwrap();
         let sent = backend.messages(ChatId(1)).unwrap().into_iter().find(|m| m.id == id).unwrap();
         assert_eq!(sent.reply_to, Some(MessageId(1)));
         assert!(sent.quoted_body.is_some());
         // A foreign reply target refuses the send whole.
         assert_eq!(
-            backend.send_message(ChatId(1), "wrong", Some(MessageId(6))),
+            backend.send_message(ChatId(1), "wrong", Some(MessageId(6)), &[]),
             Err(BackendError::UnknownMessage(MessageId(6)))
         );
         backend.set_message_pinned(MessageId(1), true, PinDuration::Days7).unwrap();
@@ -7254,7 +7320,7 @@ mod tests {
         assert_eq!(snapshot.draft_preview(ChatId(1)), Some("half typed"));
         assert_eq!(snapshot.drafts().len(), 2);
         // Sending clears only that chat's draft.
-        backend.send_message(ChatId(1), "half typed, finished", None).unwrap();
+        backend.send_message(ChatId(1), "half typed, finished", None, &[]).unwrap();
         assert_eq!(backend.draft(ChatId(1)).unwrap(), "");
         assert_eq!(backend.draft(ChatId(3)).unwrap(), "other chat");
         assert!(backend
@@ -8163,7 +8229,7 @@ mod tests {
     fn port_is_usable_as_a_trait_object() {
         let mut backend: Box<dyn BackendPort> = Box::new(DemoBackend::demo());
         assert_eq!(backend.chats(ChatFilter::All, "").len(), 7);
-        assert!(backend.send_message(ChatId(1), "via the port", None).is_ok());
+        assert!(backend.send_message(ChatId(1), "via the port", None, &[]).is_ok());
         assert!(!backend.drain_events().is_empty());
     }
 
@@ -8220,8 +8286,9 @@ mod tests {
                 chat_id: ChatId,
                 body: &str,
                 reply_to: Option<MessageId>,
+                mentions: &[String],
             ) -> BackendResult<MessageId> {
-                self.0.send_message(chat_id, body, reply_to)
+                self.0.send_message(chat_id, body, reply_to, mentions)
             }
             fn delete_message(&mut self, id: MessageId) -> BackendResult<()> {
                 self.0.delete_message(id)

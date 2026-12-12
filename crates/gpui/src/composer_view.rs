@@ -172,20 +172,83 @@ pub fn register_key_bindings(cx: &mut App) {
     ]);
 }
 
-/// One `@mention` candidate the caller supplies. The view filters
-/// by the active query; it never invents participants.
+/// One `@mention` candidate the caller supplies, from the
+/// open group's roster. The view filters by the active
+/// query; it never invents participants.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MentionCandidate {
-    /// Display name inserted after `@`.
+    /// Display name the popup row paints.
     pub name: String,
-    /// Secondary line (phone, about). Empty hides the line.
+    /// Secondary line (the number). Empty hides the line.
     pub detail: String,
+    /// Wire address the pick mentions. Empty only for a
+    /// candidate with no address behind it, which inserts
+    /// its name and mentions nobody.
+    pub address: String,
 }
 
 impl MentionCandidate {
-    pub fn new(name: impl Into<String>, detail: impl Into<String>) -> Self {
-        Self { name: name.into(), detail: detail.into() }
+    pub fn new(
+        name: impl Into<String>,
+        detail: impl Into<String>,
+        address: impl Into<String>,
+    ) -> Self {
+        Self { name: name.into(), detail: detail.into(), address: address.into() }
     }
+
+    /// The body span a pick inserts, the egui
+    /// `mention_span_for`: `@` plus the address user part,
+    /// the form the receive side substitutes back to the
+    /// display name. An address with no `@` (the demo
+    /// roster) inserts the display name instead.
+    #[must_use]
+    pub fn span(&self) -> String {
+        match self.address.split_once('@') {
+            Some((user, _)) if !user.is_empty() => {
+                format!("@{}", user.split(':').next().unwrap_or(user))
+            }
+            _ => format!("@{}", self.name),
+        }
+    }
+}
+
+/// One mention the user picked from the popup: the wire
+/// address and the exact span the pick inserted, recorded
+/// for the send path the egui `MentionPick` way. Only a
+/// span still standing in the sent body attaches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MentionPick {
+    pub address: String,
+    pub span: String,
+}
+
+/// The mention set one sent body still stands for, the
+/// egui `mention_send_set`: a pick attaches only while
+/// its span stands as its own token (a longer digit run
+/// that merely starts with the picked number attaches
+/// nothing), ordered by where the span stands, one entry
+/// per address.
+#[must_use]
+pub fn mention_send_set(body: &str, picks: &[MentionPick]) -> Vec<String> {
+    let mut standing: Vec<(usize, &str)> = picks
+        .iter()
+        .filter(|pick| !pick.address.is_empty())
+        .filter_map(|pick| {
+            body.match_indices(&pick.span)
+                .find(|(at, span)| {
+                    !body[at + span.len()..].starts_with(|c: char| c.is_ascii_digit())
+                })
+                .map(|(at, _)| (at, pick.address.as_str()))
+        })
+        .collect();
+    standing.sort_by_key(|(at, _)| *at);
+    let mut set: Vec<String> = Vec::with_capacity(standing.len());
+    for (_, address) in standing {
+        if !set.iter().any(|standing| standing == address) {
+            set.push(address.to_owned());
+        }
+    }
+    set
 }
 
 /// What the composer asks its owner to do. Text edits also emit
@@ -193,9 +256,11 @@ impl MentionCandidate {
 /// the shell stay current without polling.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ComposerEvent {
-    /// Enter or the send button, with the trimmed message. The
-    /// composer is already cleared when this arrives.
-    Send(String),
+    /// Enter or the send button, with the trimmed message
+    /// and the mention addresses its picks still stand
+    /// for. The composer is already cleared when this
+    /// arrives.
+    Send { text: String, mentions: Vec<String> },
     /// Attach button. The owner opens the picker and stages files.
     AttachRequested,
     /// Mic press began, shown only while there is
@@ -306,15 +371,44 @@ pub fn mention_popup_max_width(theme: Theme) -> f32 {
     theme.layout.chat_list
 }
 
-/// Candidates matching the active mention query, in caller order.
-/// Matching is a case-insensitive substring on the name; ranking
-/// is the caller's job, the popup only narrows.
+/// Candidates matching the active mention query, best
+/// first, capped at eight, the egui `mention_matches`
+/// rule: a name starting with the fragment ranks above a
+/// name merely containing it, which ranks above a
+/// number-only match (the detail line's digits, or the
+/// address user part's); roster order stands inside each
+/// rank and a bare `@` lists the roster.
 pub fn filter_mentions<'a>(
     candidates: &'a [MentionCandidate],
     query: &str,
 ) -> Vec<&'a MentionCandidate> {
-    let query = query.to_lowercase();
-    candidates.iter().filter(|candidate| candidate.name.to_lowercase().contains(&query)).collect()
+    let token = query.to_lowercase();
+    let digits: String = query.chars().filter(char::is_ascii_digit).collect();
+    let digits_contain = |text: &str| {
+        text.chars().filter(char::is_ascii_digit).collect::<String>().contains(&digits)
+    };
+    let mut ranked: Vec<(u8, usize)> = Vec::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let name = candidate.name.to_lowercase();
+        let rank = if !token.is_empty() && name.starts_with(&token) {
+            0
+        } else if !token.is_empty() && name.contains(&token) {
+            1
+        } else if !digits.is_empty()
+            && (digits_contain(&candidate.detail)
+                || candidate.address.split('@').next().is_some_and(&digits_contain))
+        {
+            2
+        } else if token.is_empty() {
+            1
+        } else {
+            continue;
+        };
+        ranked.push((rank, index));
+    }
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.truncate(8);
+    ranked.into_iter().map(|(_, index)| &candidates[index]).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -402,9 +496,14 @@ pub struct ComposerView {
     /// scheme.
     locale: Locale,
     mentions: Vec<MentionCandidate>,
+    /// Picks standing in the draft, recorded at pick time
+    /// for the send path; a programmatic text replacement
+    /// clears them with the draft they belonged to.
+    mention_picks: Vec<MentionPick>,
     mention_highlight: usize,
-    /// Query the user dismissed with Escape; the popup stays shut
-    /// until the query text changes.
+    /// Draft the user dismissed the popup for with Escape;
+    /// the popup stays shut for exactly that draft and
+    /// reopens when the draft changes, the egui rule.
     mention_dismissed: Option<String>,
     formatting_visible: bool,
     emoji_open: bool,
@@ -459,6 +558,7 @@ impl ComposerView {
             render_scale: 1.0,
             locale: Locale::default(),
             mentions: Vec::new(),
+            mention_picks: Vec::new(),
             mention_highlight: 0,
             mention_dismissed: None,
             formatting_visible: false,
@@ -489,8 +589,35 @@ impl ComposerView {
     /// typing.
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.state.set_text(text);
+        self.mention_picks.clear();
         self.reset_popups();
         self.changed_programmatic(cx);
+    }
+
+    /// Re-record the picks behind a restored send (a send
+    /// a covering layer handed back): each address takes
+    /// its span from the standing roster, or from the
+    /// address itself when the roster no longer names it,
+    /// so the restored draft mentions the same people
+    /// when it finally leaves.
+    pub fn restore_mentions(&mut self, mentions: &[String]) {
+        self.mention_picks = mentions
+            .iter()
+            .map(|address| {
+                let span = self
+                    .mentions
+                    .iter()
+                    .find(|candidate| &candidate.address == address)
+                    .map_or_else(
+                        || {
+                            let user = address.split('@').next().unwrap_or(address);
+                            format!("@{}", user.split(':').next().unwrap_or(user))
+                        },
+                        MentionCandidate::span,
+                    );
+                MentionPick { address: address.clone(), span }
+            })
+            .collect();
     }
 
     pub fn set_enter_to_send(&mut self, enter_to_send: bool) {
@@ -642,7 +769,7 @@ impl ComposerView {
         let Some(query) = self.state.mention_query() else {
             return Vec::new();
         };
-        if self.mention_dismissed.as_deref() == Some(query.query.as_str()) {
+        if self.mention_dismissed.as_deref() == Some(self.state.text()) {
             return Vec::new();
         }
         filter_mentions(&self.mentions, &query.query)
@@ -650,6 +777,27 @@ impl ComposerView {
 
     fn mention_open(&self) -> bool {
         !self.mention_candidates().is_empty()
+    }
+
+    /// Apply one popup pick: the fragment becomes the
+    /// candidate's span plus a space, and the pick is
+    /// recorded (one entry per address) for the send
+    /// path, the egui chooser pick.
+    fn apply_mention_pick(&mut self, candidate: &MentionCandidate) -> bool {
+        let span = candidate.span();
+        let Some(inserted) = span.strip_prefix('@') else {
+            return false;
+        };
+        if !self.state.complete_mention(inserted) {
+            return false;
+        }
+        if !candidate.address.is_empty() {
+            self.mention_picks.retain(|pick| pick.address != candidate.address);
+            self.mention_picks.push(MentionPick { address: candidate.address.clone(), span });
+        }
+        self.mention_highlight = 0;
+        self.mention_dismissed = None;
+        true
     }
 
     fn complete_highlighted_mention(
@@ -666,10 +814,8 @@ impl ComposerView {
         else {
             return false;
         };
-        let name = candidate.name.clone();
-        if self.state.complete_mention(&name) {
-            self.mention_highlight = 0;
-            self.mention_dismissed = None;
+        let candidate = (*candidate).clone();
+        if self.apply_mention_pick(&candidate) {
             self.after_edit(window, cx);
             true
         } else {
@@ -722,8 +868,10 @@ impl ComposerView {
         }
         if let Some(message) = self.state.take_message() {
             self.reset_popups();
+            let mentions = mention_send_set(&message, &self.mention_picks);
+            self.mention_picks.clear();
             let _ = window;
-            cx.emit(ComposerEvent::Send(message));
+            cx.emit(ComposerEvent::Send { text: message, mentions });
             self.changed(cx);
         }
     }
@@ -894,8 +1042,10 @@ impl ComposerView {
         if self.covered {
             return;
         }
-        if self.mention_open() {
-            self.mention_highlight = self.mention_highlight.saturating_sub(1);
+        let count = self.mention_candidates().len();
+        if count > 0 {
+            // The egui chooser wraps at both ends.
+            self.mention_highlight = (self.mention_highlight.min(count - 1) + count - 1) % count;
             cx.notify();
         } else if self.state.move_up(false) {
             self.after_selection(window, cx);
@@ -911,7 +1061,7 @@ impl ComposerView {
         }
         let count = self.mention_candidates().len();
         if count > 0 {
-            self.mention_highlight = (self.mention_highlight + 1).min(count - 1);
+            self.mention_highlight = (self.mention_highlight.min(count - 1) + 1) % count;
             cx.notify();
         } else if self.state.move_down(false) {
             self.after_selection(window, cx);
@@ -1140,7 +1290,8 @@ impl ComposerView {
         }
         if let Some(query) = self.state.mention_query() {
             if self.mention_open() {
-                self.mention_dismissed = Some(query.query);
+                let _ = query;
+                self.mention_dismissed = Some(self.state.text().to_owned());
                 cx.notify();
                 return;
             }
@@ -1334,7 +1485,9 @@ impl EntityInputHandler for ComposerView {
             }
             if let Some(message) = self.state.take_message() {
                 self.reset_popups();
-                cx.emit(ComposerEvent::Send(message));
+                let mentions = mention_send_set(&message, &self.mention_picks);
+                self.mention_picks.clear();
+                cx.emit(ComposerEvent::Send { text: message, mentions });
             }
             self.changed(cx);
             return;
@@ -1432,10 +1585,8 @@ impl ComposerView {
         else {
             return false;
         };
-        let name = candidate.name.clone();
-        if self.state.complete_mention(&name) {
-            self.mention_highlight = 0;
-            self.mention_dismissed = None;
+        let candidate = (*candidate).clone();
+        if self.apply_mention_pick(&candidate) {
             self.changed(cx);
             true
         } else {
@@ -1566,6 +1717,7 @@ impl ComposerView {
             .map(|(index, candidate)| {
                 let name = candidate.name.clone();
                 let detail = candidate.detail.clone();
+                let picked = candidate.clone();
                 div()
                     .id(("composer-mention", index))
                     .role(Role::ListBoxOption)
@@ -1607,9 +1759,7 @@ impl ComposerView {
                             }),
                     )
                     .on_click(cx.listener(move |this, _event, window, cx| {
-                        if !this.covered && this.state.complete_mention(&name) {
-                            this.mention_highlight = 0;
-                            this.mention_dismissed = None;
+                        if !this.covered && this.apply_mention_pick(&picked) {
                             this.after_edit(window, cx);
                             this.focus(window, cx);
                         }
@@ -2045,11 +2195,61 @@ mod tests {
 
     #[test]
     fn mention_filter_is_case_insensitive_substring() {
-        let candidates =
-            vec![MentionCandidate::new("Rifan", ""), MentionCandidate::new("Bella", "")];
+        let candidates = vec![
+            MentionCandidate::new("Rifan", "", "628111@s.whatsapp.net"),
+            MentionCandidate::new("Bella", "", "628122@s.whatsapp.net"),
+        ];
         assert_eq!(filter_mentions(&candidates, "rif").len(), 1);
         assert_eq!(filter_mentions(&candidates, "").len(), 2);
         assert!(filter_mentions(&candidates, "zzz").is_empty());
+    }
+
+    #[test]
+    fn mention_filter_ranks_prefix_then_contains_then_number_and_caps() {
+        // The egui roster rule: prefix beats contains beats
+        // a number-only match, roster order inside a rank,
+        // eight rows at most.
+        let mut candidates = vec![
+            MentionCandidate::new("Bima Ana", "+62 812-2222", "628122222222@s.whatsapp.net"),
+            MentionCandidate::new("Ana Putri", "+62 811-1111", "628111111111@s.whatsapp.net"),
+            MentionCandidate::new("Citra", "+62 813-3333", "628133333333@s.whatsapp.net"),
+        ];
+        let names: Vec<&str> =
+            filter_mentions(&candidates, "ana").iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Ana Putri", "Bima Ana"]);
+        let by_number: Vec<&str> =
+            filter_mentions(&candidates, "8133").iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(by_number, ["Citra"]);
+        for index in 0..10 {
+            candidates.push(MentionCandidate::new(
+                format!("Member {index}"),
+                "",
+                format!("6281000000{index}@s.whatsapp.net"),
+            ));
+        }
+        assert_eq!(filter_mentions(&candidates, "").len(), 8);
+    }
+
+    #[test]
+    fn mention_span_and_send_set_follow_the_egui_pick_rule() {
+        let candidate =
+            MentionCandidate::new("Ana Putri", "+62 811", "628111111111:4@s.whatsapp.net");
+        assert_eq!(candidate.span(), "@628111111111");
+        let demo = MentionCandidate::new("Ana Putri", "", "demo:Ana Putri");
+        assert_eq!(demo.span(), "@Ana Putri");
+        let picks = vec![
+            MentionPick { address: "628122@s.whatsapp.net".into(), span: "@628122".into() },
+            MentionPick { address: "628111@s.whatsapp.net".into(), span: "@628111".into() },
+        ];
+        // Ordered by where the span stands in the body.
+        assert_eq!(
+            mention_send_set("hi @628111 and @628122", &picks),
+            ["628111@s.whatsapp.net", "628122@s.whatsapp.net"]
+        );
+        // A span edited into a longer number attaches
+        // nothing, and a removed span attaches nothing.
+        assert!(mention_send_set("hi @6281119", &picks[1..]).is_empty());
+        assert!(mention_send_set("hi there", &picks).is_empty());
     }
 
     #[test]

@@ -11552,3 +11552,62 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 37 conversation lane (branch
+  `feat/gpui-conv37` over batch 36 integration
+  `ed15310`), auditing the composer emoji, GIF and
+  sticker picker, the mention roster and voice
+  recording against egui. The mention popup was
+  cosmetic: its candidates were the names of whoever
+  had sent in the loaded messages, with no address or
+  number line, a pick inserted `@<display name>`, and
+  the send carried no mentioned JIDs at all, so a
+  silent member could never be mentioned and a picked
+  one was never notified. The roster now reads the
+  fetched group member list (asked for on chat open,
+  fetch-once in the adapter, the egui reconcile rule;
+  the drawer was the only door that asked before),
+  the account's own row stands out, a named member
+  carries the number line, a member nobody named
+  paints by number or mask instead of an empty label,
+  and a landed roster reaches the popup on the render
+  cadence without resetting its highlight. Filtering
+  ranks prefix over contains over number-only and
+  caps at eight, the arrows wrap, Escape dismisses
+  for the exact draft, and an armed edit offers
+  nobody, all the egui chooser rules. A pick inserts
+  the `@<user>` span and records the pick; the send
+  carries the egui send set (a span edited into a
+  longer number or removed attaches nothing) through
+  the port to the wire `SendText` mentions, the live
+  echo paints it resolved at once, and a send a
+  covering layer hands back restores its picks with
+  the draft. The picker audit found the skin tone
+  row repainting only itself: the toned glyph now
+  paints and inserts under the egui eligible set.
+  The sticker and GIF tabs and the voice recorder
+  (hold, lock, pause, cancel, cap auto-send, chat
+  switch cancel, peer recording state) audited whole
+  with no change. Bounds left standing: the emoji
+  catalog is still the shell's 24 smileys, every one
+  marked recent, so the other categories paint their
+  empty state and no pick is noted into a recents
+  list the way egui persists `emoji-recents.json`.
+  Six new tests. Gate once on the lane box
+  (folk-conv36, cunning-dolphin-33521, rust large
+  aarch64, https clone reset to `ed15310` plus the
+  lane patch with sha256
+  b580103e4421e91dbe2fd1792946bb316c6691e899ef7de37304542e9fa01916
+  identical local and box before this entry, system
+  link libraries installed on the box, paused
+  after): fmt `--all --check` clean, clippy `-p
+  gpui-app --all-targets -D warnings` clean with and
+  without `headless-shots`, 936 gpui-app tests
+  passed in the default configuration and 974 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). Still UNVERIFIED: a live mention landing
+  as a notification on the picked member's device,
+  the mention popup and skin tone pick live in a
+  real window, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.
