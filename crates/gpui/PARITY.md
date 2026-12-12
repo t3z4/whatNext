@@ -12931,3 +12931,41 @@ report at `missing_tiles=0` in both. A fourth fix
   test builds only in egui, no GPUI surface yet),
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 42 chat list lane (branch
+  `feat/gpui-chatlist42` over batch 41 `56e2961`), the
+  standing search query audited against the egui chat
+  list. A narrowed list painted its rows plain: nothing
+  on a row said why it matched, where the egui row marks
+  the query's matches in the accent ink on the title and
+  on the preview (`paint_highlighted`), case-folded and
+  word by word in text order. The query now rides into
+  the row paint beside the snapshot and both lines paint
+  through one styled run with accent highlights only, no
+  wash and no weight step, unlike the global search
+  page; the typing and draft lines and the community
+  parent line stay unmarked, the egui rule, and the
+  parent div truncates the run as one line so a match
+  cut off by the ellipsis does not paint. One test locks
+  the marked ranges on the title and the preview, the
+  resting and no-match rows, and a demo query surfacing
+  its row by the preview. Gate once on the lane box
+  (folk-chatlist41, workable-snake-43574, rust large
+  aarch64, https clone reset to `56e2961` plus the lane
+  patch with sha256
+  9848a9ee8f1fef5969a36deb7549d9659a4e7bcf40a57d2ba47143f3440dd73a
+  identical local and box before this entry, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 974 gpui-app tests
+  passed in the default configuration (973 before, 1
+  new) and 1015 with `headless-shots` (1014 before, 1
+  new; 0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The capture
+  run painted 314 shots, every report line at
+  `missing_tiles=0`. No i18n string changed, so the pins stand at 3074
+  checked and 7365 dotted. Still UNVERIFIED: the marked
+  row painted live in a real window (no standing shot
+  carries a chat list query), the variable-height
+  scroll and keyboard reveal over a long roster,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
