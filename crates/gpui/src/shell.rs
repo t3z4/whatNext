@@ -7236,6 +7236,20 @@ impl Shell {
         cx.notify();
     }
 
+    /// Dismiss the standing toast from its close button:
+    /// the busy or error card's own exit, beside the
+    /// action's. The undo offer and the expiry timer die
+    /// with the card they belonged to.
+    fn on_toast_close(&mut self, cx: &mut Context<Self>) {
+        if self.gate.is_some() || self.toasts.current().is_none() {
+            return;
+        }
+        self.toasts.dismiss();
+        self.toast_undo = None;
+        self.toast_timer = None;
+        cx.notify();
+    }
+
     // -- menus and dialogs --------------------------------------------------
 
     fn menu_items(&self, kind: MenuKind) -> Vec<MenuItem> {
@@ -21486,6 +21500,13 @@ impl Shell {
         {
             self.cancel_reply(cx);
             return;
+        } else if self.drawer_painted() && self.drawer_subpage != InfoSubpage::Root {
+            // The egui dock peel: Escape on a drilled
+            // sub-page steps back to the drawer root
+            // first; only the root's Escape closes the
+            // drawer, the header back arrow's own path.
+            self.on_info_action(InfoAction::Back, cx);
+            return;
         } else if self.drawer_painted() {
             self.platform.drawer_open = false;
             self.release_unpainted_standing_state();
@@ -22627,6 +22648,20 @@ impl Shell {
             return;
         }
 
+        // Enter and Space activate the standing toast
+        // stop, its action or its close, the same picks
+        // their clicks fire: the card floats over the
+        // shell, so no deferred layer may stand over it
+        // and no field edit may be typing behind it.
+        if matches!(key, "enter" | "space")
+            && top_layer.is_none()
+            && self.text_target == TextTarget::None
+            && self.activate_toast_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // Enter and Space activate the standing focus
         // stop on the connect, account and crash
         // surfaces, the same action its click fires.
@@ -22774,7 +22809,10 @@ impl Shell {
                     // Message info stop ends any field
                     // edit behind the ring, so its Enter
                     // and Space dispatch the stop.
-                    _ if id.starts_with("message-selection-") || id == FOCUS_MESSAGE_INFO_CLOSE => {
+                    _ if id.starts_with("message-selection-")
+                        || id == FOCUS_MESSAGE_INFO_CLOSE
+                        || id.starts_with("toast-") =>
+                    {
                         TextTarget::None
                     }
                     _ if matches!(
@@ -26326,6 +26364,25 @@ impl Shell {
         true
     }
 
+    /// Fires the standing toast stop, its action or its
+    /// close, only while that control still paints on
+    /// the standing card. Returns whether a stop
+    /// claimed the key.
+    fn activate_toast_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(toast) = self.toasts.current() else { return false };
+        match self.focus_stop.as_deref() {
+            Some("toast-action") if toast.action_label.is_some() => {
+                self.on_toast_action(cx);
+                true
+            }
+            Some("toast-close") if toast.dismissible() => {
+                self.on_toast_close(cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Fires the standing focus stop's action on the
     /// connect, account-switcher and crash surfaces.
     /// Returns whether a stop claimed the key.
@@ -26617,6 +26674,34 @@ impl Shell {
                 ring_moved = true;
             }
         }
+        // The standing toast's action and close tab
+        // after the drawer, in painted order, while the
+        // card paints over an ungated shell: a busy or
+        // error card never expires on its own, so its
+        // close must be keyboard reachable, and the
+        // action beside it likewise. Behind the gate
+        // the card answers nothing, so it registers
+        // nothing there either.
+        if self.gate.is_none() {
+            if let Some(toast) = self.toasts.current() {
+                if let Some(action) = &toast.action_label {
+                    let _ = registry.register(FocusEntry::new(
+                        "toast-action",
+                        action.clone(),
+                        FocusGroup::Toast,
+                        0,
+                    ));
+                }
+                if toast.dismissible() {
+                    let _ = registry.register(FocusEntry::new(
+                        "toast-close",
+                        i18n::t("common.close", self.locale),
+                        FocusGroup::Toast,
+                        1,
+                    ));
+                }
+            }
+        }
         // The dead-ring invariant, against the whole
         // registry this frame built (tray, connect,
         // account and crash stops included, so a ring
@@ -26666,14 +26751,17 @@ impl Shell {
     fn toast_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let toast = self.toasts.current()?.clone();
         Some(
-            deferred(
-                div().absolute().left(px(0.0)).bottom(px(0.0)).w_full().child(primitives::toast(
+            deferred(div().absolute().left(px(0.0)).bottom(px(0.0)).w_full().child(
+                primitives::toast(
                     theme,
                     &toast,
+                    i18n::t("common.close", self.locale),
+                    self.focus_stop.as_deref(),
                     cx,
                     Self::on_toast_action,
-                )),
-            )
+                    Self::on_toast_close,
+                ),
+            ))
             .with_priority(4)
             .into_any_element(),
         )
@@ -29606,6 +29694,61 @@ mod tests {
         shell.focus_stop = Some("media-staged-caption".to_owned());
         shell.text_target = TextTarget::Media(media::FieldId::Caption);
         shell.media_focused = Some(media::FieldId::Caption);
+    }
+
+    /// Escape on a drilled drawer sub-page steps back
+    /// to the drawer root before it closes the drawer,
+    /// the egui dock peel, and the standing toast's
+    /// action and close are registered focus stops
+    /// whose dispatch dismisses the card: a busy toast
+    /// never expires, so its close is its keyboard exit.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn drawer_escape_peels_the_subpage_and_toast_stops_dispatch() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.open_chat = Some(chat);
+            shell.destination = Destination::Chats;
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.mobile_page = MobilePage::Panel;
+            shell.platform.drawer_open = true;
+            shell.drawer_subpage = InfoSubpage::Notifications;
+            shell.gate = None;
+            shell.chat_selection = None;
+            shell.message_selection = None;
+            shell.text_target = TextTarget::None;
+            shell.recording = None;
+            shell.editing = None;
+            shell.reply_targets.clear();
+            shell.search_state.in_chat.close();
+            shell.escape(cx);
+            assert_eq!(shell.drawer_subpage, InfoSubpage::Root, "sub-page peels first");
+            assert!(shell.platform.drawer_open, "drawer stands at its root");
+            shell.escape(cx);
+            assert!(!shell.platform.drawer_open, "root escape closes the drawer");
+
+            shell.toasts.push(ToastKind::Busy, "Deleting", None, 0);
+            shell.rebuild_focus_registry();
+            assert!(shell.focus_registry.contains_reachable("toast-close"), "busy close registers");
+            assert!(
+                !shell.focus_registry.contains_reachable("toast-action"),
+                "no action, no action stop"
+            );
+            shell.focus_stop = Some("toast-close".to_owned());
+            assert!(shell.activate_toast_focus_stop(cx), "close stop claims the key");
+            assert!(shell.toasts.current().is_none(), "close dismisses the busy card");
+
+            shell.toasts.push(ToastKind::Info, "Archived", Some("Undo".to_owned()), 0);
+            shell.rebuild_focus_registry();
+            assert!(shell.focus_registry.contains_reachable("toast-action"), "action registers");
+            assert!(
+                !shell.focus_registry.contains_reachable("toast-close"),
+                "info carries no close stop"
+            );
+            shell.focus_stop = Some("toast-action".to_owned());
+            assert!(shell.activate_toast_focus_stop(cx), "action stop claims the key");
+            assert!(shell.toasts.current().is_none(), "action dismisses the card");
+        });
     }
 
     /// The first two demo chat ids, for switch tests.

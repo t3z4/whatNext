@@ -10528,3 +10528,52 @@ report at `missing_tiles=0` in both. A fourth fix
   the seams only; native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing, Windows
   and macOS.
+- Batch 34 shell lane (branch `feat/gpui-shell34` over
+  batch 33 `6604cbb`). Escape on a drilled drawer
+  sub-page now steps back to the drawer root first and
+  only the root's Escape closes the drawer, the egui
+  dock peel through the header back arrow's own path;
+  it closed the whole drawer from any sub-page before.
+  The toast card takes the egui notice anatomy: the
+  message reads in the primary ink in every voice, an
+  error marked by its danger info glyph alone, and a
+  busy or error card carries its close button beside
+  the single action while an info card carries none
+  and dismisses itself; a busy card never expires, so
+  the missing close left it standing until replaced.
+  The toast action and close are registered focus
+  stops after the drawer, ring painted, landing ends
+  any field edit, and Enter and Space dispatch them
+  only with no deferred layer over the card and no
+  field edit standing; behind the gate the card
+  registers nothing and answers nothing. Window resize
+  breakpoints (804 single-pane, 1.75 portrait gate,
+  550 drawer overlay threshold, list panel share and
+  floors), search and settings drill Escape, the nav,
+  header, panel, drawer, selection, settings, staged,
+  connect, account and crash focus dispatch, the
+  500 ms tooltip delay and the one-at-a-time toast
+  queue with its 5 s, 10 s and never-expire TTLs
+  audited against egui with no further gap found. The
+  i18n pins move to 2849 checked and 6864 dotted for
+  the two `common.close` sites. Gate on the lane box
+  (folk-shell34, golden-vervet-32316, rust large
+  aarch64, clone of the gpui branch at the base plus
+  the lane patch with sha256
+  0693322397e124cca55eedbe6851af306cba5995520fdaefae4d58f02b15658e
+  identical local and box before this entry, system
+  link libraries installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 908 gpui-app tests passed in the
+  default configuration and 942 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). Still
+  UNVERIFIED: native-reference pixel pairs, GPU window
+  paint and frame time, the drawer peel, toast close
+  and keyboard dispatch live in a real window, the
+  tooltip grace window across neighbouring rail stops
+  (GPUI's built-in delay is set, its grace behaviour
+  is unproven), the busy toast spinner (the card
+  carries the accent dot, no spinner primitive
+  stands), live QR pairing, Windows and macOS.

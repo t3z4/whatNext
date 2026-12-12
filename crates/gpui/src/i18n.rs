@@ -4650,8 +4650,10 @@ mod tests {
         // The media lane document fallback names
         // message.document at two sites.
         // The shell lane header back chevron and its
-        // focus stop name common.back.
-        assert_eq!(checked, 2847, "statically named lookup keys scanned");
+        // focus stop name common.back. 2849 at batch 34:
+        // the shell lane toast close names common.close
+        // at its paint and registry sites.
+        assert_eq!(checked, 2849, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -16912,7 +16914,10 @@ mod tests {
         // lookups add two.
         // The media lane document fallback sites add two.
         // The shell lane common.back sites add two.
-        assert_eq!(checked, 6862, "key-shaped literal sites scanned");
+        // 6864 at batch 34: the shell lane toast close
+        // names common.close at its paint and registry
+        // sites.
+        assert_eq!(checked, 6864, "key-shaped literal sites scanned");
     }
 
     #[test]

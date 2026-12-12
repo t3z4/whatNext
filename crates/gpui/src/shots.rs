@@ -2886,7 +2886,15 @@ mod driver {
                     |_this, _fraction, _cx| {},
                 ))
                 .child(primitives::tooltip(theme, "Archive chat"))
-                .child(primitives::toast(theme, &toast, cx, ignore_toast))
+                .child(primitives::toast(
+                    theme,
+                    &toast,
+                    "Close",
+                    None,
+                    cx,
+                    ignore_toast,
+                    ignore_toast,
+                ))
                 .into_any_element()
         }
 
@@ -3648,11 +3656,17 @@ mod driver {
                         .gap(px(theme.spacing.s5))
                         .p(px(theme.spacing.s5))
                         .bg(theme.colors.bg_panel.gpui())
-                        .children(
-                            toasts
-                                .iter()
-                                .map(|toast| primitives::toast(theme, toast, cx, ignore_toast)),
-                        )
+                        .children(toasts.iter().map(|toast| {
+                            primitives::toast(
+                                theme,
+                                toast,
+                                "Close",
+                                None,
+                                cx,
+                                ignore_toast,
+                                ignore_toast,
+                            )
+                        }))
                         .into_any_element()
                 }
                 ShotKind::PickerEmoji | ShotKind::PickerSticker | ShotKind::PickerGif => {
