@@ -4960,7 +4960,8 @@ mod tests {
         // names the conversation delete confirmation at
         // its armed bar and the media unavailable line
         // at its one toast helper.
-        assert_eq!(checked, 3068, "statically named lookup keys scanned");    }
+        assert_eq!(checked, 3068, "statically named lookup keys scanned");
+    }
 
     #[test]
     fn guard_scan_captures_the_bypass_forms() {
@@ -17276,7 +17277,8 @@ mod tests {
         // catalog already carried, and the media lane
         // gallery selection delete confirmation and
         // media unavailable toast literal sites land.
-        assert_eq!(checked, 7359, "key-shaped literal sites scanned");    }
+        assert_eq!(checked, 7359, "key-shaped literal sites scanned");
+    }
 
     #[test]
     fn workspace_crate_key_literals_resolve_in_the_central_catalog() {
