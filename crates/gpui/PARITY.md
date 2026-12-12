@@ -13187,3 +13187,70 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 43 bug bundle lane (branch
+  `feat/gpui-bugbundle43` over batch 42 integration
+  `d0f15b3`, the dev protocol batch 42 left unbuilt
+  audited against the egui debug surface). The
+  smallest real slice stood on the backend already
+  here, so it landed whole: `--dev-protocol` now
+  parses at launch, implies debug in the flag parse
+  and in the structured-logging switch, and the
+  shell polls `<data dir>/dev-protocol/request.json`
+  at the egui 250 ms cadence, debug and test builds
+  only and inert in release like the egui stubs.
+  The channel answers the egui contract: response
+  through a renamed temp file owner-only, request
+  consumed, ids deduplicated, bad JSON answered
+  under an empty id. State, surfaces, navigate,
+  select_chat, search, archive, send_text,
+  assert_state and export_bundle answer for real
+  over the standing shell: navigate names are the
+  surfaces list itself, landed through the same
+  doors a tap uses and verified before answering,
+  the archived, starred and labels pages on the
+  search destination and the bug center as its
+  overlay; search counts bodies over the loaded
+  snapshot and returns the count alone; archive
+  and send_text keep the egui demo-or-fake gate,
+  send_text fake-live only, refused by name on a
+  real linked account; behind the app lock every
+  action refuses, counts included. The state dump
+  gains the `dev_protocol` field it can now name
+  truthfully and its surfaces list is the navigate
+  vocabulary. Screenshot refuses by name: the
+  pinned GPUI stack documents no live-window
+  capture path, and no fixture render stands in
+  for the window. Two tests lock the channel
+  (answer, dedupe, consume, owner-only, bad JSON,
+  error shape) and the shell actions (navigate
+  landings and refusals, select, search, assert,
+  demo archive closing the open pane, demo send
+  and screenshot refusals, the lock refusal). No
+  i18n string changed, so the pins stand at 3079
+  checked and 7368 dotted, 1829 central keys and
+  574 GPUI-only. Gate on the lane box
+  (folk-bugbundle43, cheerful-shepherd-97395, rust
+  large aarch64, https clone reset to `d0f15b3`
+  plus the lane patch with sha256
+  f00c2ce919bcaf31668516f68ba94773338954606b71f608cd804dffbfcde317
+  identical local and box before this entry,
+  system link libraries, cmake and libdbus
+  installed on the box, paused after; the first
+  runs caught the missing system libraries and a
+  moved search page, the final tree re-gated on
+  the same box): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 982
+  gpui-app tests passed in the default
+  configuration (981 before, 1 new) and 1024 with
+  `headless-shots` (1022 before, 2 new; 0 failed
+  in both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). No capture run: no
+  painted surface stands, the channel answers
+  files. Still UNVERIFIED: the channel polled
+  live in a real window over a real account, the
+  debug inspector (debug and test builds only in
+  egui, no GPUI surface yet), the screenshot
+  action above, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.

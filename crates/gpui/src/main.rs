@@ -470,8 +470,9 @@ fn tighten_debug_dir(dir: &std::path::Path) {
 }
 
 /// Installs the log subscriber before anything spawns,
-/// the egui launch rule: `--debug` on the command line
-/// or the persisted Advanced debug choice in this
+/// the egui launch rule: `--debug` or `--dev-protocol`
+/// (which implies debug) on the command line, or the
+/// persisted Advanced debug choice in this
 /// slot's settings document turns on structured tracing
 /// to rotating daily log files under the data dir's
 /// `debug/` folder, scrubbed before disk, with the
@@ -486,7 +487,7 @@ fn init_logging() {
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .is_some_and(|doc| doc["advanced_debug"].as_bool().unwrap_or(false));
-    let flag = std::env::args().any(|arg| arg == "--debug");
+    let flag = std::env::args().any(|arg| arg == "--debug" || arg == "--dev-protocol");
     let debug = platform::debug_logging_enabled(flag, persisted);
     let filter = std::env::var("WHATNEXT_LOG").unwrap_or_else(|_| {
         if debug {

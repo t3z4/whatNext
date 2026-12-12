@@ -56,10 +56,12 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   ported: delimiter segmentation with the currency guard,
   latex-rust raster cached per formula, word flow on shared
   baselines, raw-source fallback, copy on the raw body.
-- `diagnostics` the one-shot launch diagnostics
-  (`--state-dump`, `--diagnostic-bundle`): counts-only state
-  JSON and the shared core bundle zip, debug and test builds
-  only, inert in release like the egui stubs.
+- `diagnostics` the launch diagnostics: the one-shot
+  `--state-dump` and `--diagnostic-bundle` (counts-only
+  state JSON and the shared core bundle zip) and the
+  `--dev-protocol` file channel the shell polls at the
+  egui cadence, debug and test builds only, inert in
+  release like the egui stubs.
 - `shell` the shell entity: navigation, theme, selection,
   overlay state. `main` is the thin entry point over it. No
   business logic in render.
