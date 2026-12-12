@@ -12577,3 +12577,46 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 41 chat list lane (branch
+  `feat/gpui-chatlist41` over batch 40 `134d914`), the
+  community parent line audited against the egui chat
+  list. A joined subgroup row painted as a plain group
+  row: no community name above its title, no composite
+  avatar, the timestamp on the title line and the badge
+  stack on the snippet line, where the egui row stands
+  three lines tall with the parent line, the timestamp
+  on it, the badges risen to the title line and the
+  community square behind the group circle. The row
+  snapshot now resolves the parent from the model's
+  communities (a group in a named community's joined
+  subgroups, never the announcement group itself), the
+  parent row stands at the egui 17 pt step over the
+  plain row, and the list renders through GPUI's
+  variable-height `list` synced to the row sequence's
+  ids and parent flags, the guide's splice and
+  remeasure rule through the shared VariableScroll.
+  The Menu key anchors under the focused row's painted
+  bottom, captured each frame, instead of an index
+  times one height. Two tests lock the demo parent row
+  with its height and the composite geometry. Gate
+  once on the lane box (folk-chatlist41,
+  workable-snake-43574, rust large aarch64, https clone
+  reset to `134d914` plus the lane patch with sha256
+  5a5bb48494b609895d0d82872881ce4a8b881b916ca96f892908229b41c15838
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 970 gpui-app
+  tests passed in the default configuration (968
+  before, 2 new) and 1009 with `headless-shots` (1007
+  before, 2 new; 0 failed in both, 1 ignored capture
+  with the feature, 2 ignored doc tests in both). The
+  capture run painted 314 shots, every report line at
+  `missing_tiles=0`. No i18n string changed, so the
+  pins stand. Still UNVERIFIED: the parent row and
+  composite painted live in a real window against a
+  real community, the variable-height scroll and
+  keyboard reveal over a long roster, native-reference
+  pixel pairs, GPU window paint and frame time, live
+  QR pairing, Windows and macOS.

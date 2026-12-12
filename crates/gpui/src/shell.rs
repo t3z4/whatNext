@@ -23942,10 +23942,12 @@ impl Shell {
                     event.keystroke.modifiers.platform,
                 ) {
                     // Anchor under the focused row at the
-                    // egui inset, from the row list's
-                    // painted top: the Archived explainer
-                    // wraps, so no flat chrome estimate
-                    // stands in for the real top edge.
+                    // egui inset, at the row's painted bottom
+                    // edge: parent-line rows stand taller than
+                    // plain ones, so no index times one height
+                    // stands in for the real bottom. The
+                    // chrome estimate below only serves before
+                    // the first paint captures a bottom.
                     let rail =
                         if self.platform.mode.shows_rail() { platform::RAIL_WIDTH } else { 0.0 };
                     let top = self.chat_list_state.rows_top().unwrap_or_else(|| {
@@ -23964,9 +23966,10 @@ impl Shell {
                         }
                         top + 4.0
                     });
-                    let y = top
-                        + (index as f32 + 1.0) * chat_list::ROW_H
-                        + self.chat_list_state.scroll_offset_y();
+                    let y = self
+                        .chat_list_state
+                        .row_bottom(id)
+                        .unwrap_or(top + (index as f32 + 1.0) * chat_list::ROW_H);
                     self.open_row_menu(id, rail + 16.0 + 52.0, y, cx);
                     cx.stop_propagation();
                     return;
