@@ -10134,3 +10134,38 @@ report at `missing_tiles=0` in both. A fourth fix
   it re-proven by this gate, which proves the seams
   only; native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and macOS.
+- Batch 33 labels lane (branch `feat/gpui-labels33` over
+  batch 32 `cbb90e0`). Labels, starred, blocked and
+  in-chat search audited against the egui contracts and
+  the native anatomy; the destinations stand as coded.
+  The one gap proven in code: in-chat stepping wrapped
+  at both ends and both steppers answered whenever a
+  match stood, where the egui strip clamps and rests
+  the arrow at its end disabled. On the newest match,
+  next jumped to the oldest instead of resting, and on
+  the oldest, previous jumped to the newest. Stepping
+  now clamps through the one step decision, each
+  stepper answers only while a step would move, and
+  the bar paints the resting arrow disabled, the egui
+  rule. The renamed test locks both ends, the counter
+  and the directional stepper answers. No new UI
+  wording, so the i18n pins stand. Gate on the lane
+  box (folk-labels33, sincere-sheepdog-89680, rust
+  large aarch64, https clone of `gpui` reset to
+  `cbb90e0` plus the lane patch, patch sha256
+  dc8816709aee81e8b0c986a7ab76aa89e74a82add595d6c5ce7e4d10bd1ab3d5
+  identical local and box, system link libraries plus
+  libdbus-1-dev installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 895 gpui-app tests passed in the
+  default configuration and 928 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: the bar paint change is which stepper rests
+  disabled, proven by the state test, not a new
+  surface. Still UNVERIFIED: native-reference pixel
+  pairs for labels, starred, blocked and the in-chat
+  bar, GPU window paint and frame time, the disabled
+  stepper paint live in a real window, live QR
+  pairing, Windows and macOS.
