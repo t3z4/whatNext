@@ -12327,3 +12327,38 @@ report at `missing_tiles=0` in both. A fourth fix
   only; native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows and
   macOS.
+- Batch 40 labels lane (branch `feat/gpui-labels40`
+  over batch 39 `8d49932`), the business hours
+  timezone reading the batch 39 integration left
+  UNVERIFIED, audited against the egui `open_status`.
+  One real defect settled: `business_now` read the
+  model clock alone, so the open or closed status on
+  the business panel and the info dock answered on
+  the device zone for every profile, where the egui
+  row reads the profile's own `hours_timezone` and
+  falls back to the device zone only when the profile
+  names none or an unknown one. The shell now hands
+  the standing profile to `business_now`, and the
+  model wall minutes cross back through the unix
+  instant they name in the device zone before the
+  profile zone reads them, so the device offset never
+  counts twice and a zone ahead of the device moves
+  the weekday with the clock across midnight. Two
+  tests pin the crossing (Makassar and New York on
+  standard and daylight time, the no-double-count
+  reading on a Makassar device, the none and unknown
+  fallbacks, and the Tuesday evening to Wednesday
+  morning day move). Gate on the lane box
+  (folk-labels38, endless-salmon-74692, rust large
+  aarch64, https clone reset to `8d49932` plus the
+  lane patch with sha256
+  a2ca513202a28a5364865cbce366fc07810e7b3af04c8cfd8483ce9818ec30f2
+  identical local and box before this entry, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 960
+  gpui-app tests passed (958 before, 2 new; 0 failed,
+  2 ignored doc tests). Still UNVERIFIED: a live
+  business profile in another timezone against a
+  real account, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.

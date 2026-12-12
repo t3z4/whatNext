@@ -870,10 +870,38 @@ fn now_unix_seconds() -> i64 {
 /// corrected one, so a DST edge settles on the offset
 /// actually standing there.
 fn unix_from_wall_minutes(wall_minutes: i64) -> i64 {
-    let zone = local_zone();
+    unix_from_wall_minutes_in(wall_minutes, local_zone())
+}
+
+fn unix_from_wall_minutes_in(wall_minutes: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
     let guess = wall_minutes * 60;
     let corrected = guess - utc_offset_in_zone(guess, zone);
     guess - utc_offset_in_zone(corrected, zone)
+}
+
+/// Wall minutes for a business profile's own timezone,
+/// the egui `open_status` reading: the profile zone when
+/// it names a known one, the device zone the model clock
+/// already stands on when it names none or an unknown
+/// one. `wall_minutes` is the model clock, device-local
+/// wall minutes, so the crossing goes back through the
+/// unix instant that wall time names before the profile
+/// zone reads it; applying the profile offset to the
+/// wall grid directly would count the device offset
+/// twice east or west of UTC.
+pub(crate) fn profile_zone_minutes(wall_minutes: i64, timezone: Option<&str>) -> i64 {
+    profile_zone_minutes_in(wall_minutes, local_zone(), timezone)
+}
+
+fn profile_zone_minutes_in(
+    wall_minutes: i64,
+    local: Option<tz::TimeZoneRef<'static>>,
+    timezone: Option<&str>,
+) -> i64 {
+    let Some(zone) = timezone.and_then(tzdb::tz_by_name) else {
+        return wall_minutes;
+    };
+    minutes_in_zone(unix_from_wall_minutes_in(wall_minutes, local), Some(zone))
 }
 
 /// Wire member rows into port members. An empty display
@@ -20547,6 +20575,45 @@ mod tests {
         let late = minutes_in_zone(1_699_975_800, makassar);
         assert_eq!(crate::model::format_day_label(late, now), "Yesterday");
         assert_eq!(format_clock(late), "23:30");
+    }
+
+    #[test]
+    fn business_hours_read_the_profile_zone_not_the_device_zone() {
+        // 1 December 2026 is a Tuesday; 10:00 UTC that
+        // day, on a device standing on UTC (no resolved
+        // local zone, the adapter fallback).
+        let wall = 1_796_119_200 / 60;
+        // A Makassar business reads 18:00 the same day,
+        // a New York one 05:00 on standard time, and
+        // the July reading of the same UTC clock is
+        // 06:00 under daylight time.
+        assert_eq!(profile_zone_minutes_in(wall, None, Some("Asia/Makassar")), wall + 8 * 60);
+        assert_eq!(profile_zone_minutes_in(wall, None, Some("America/New_York")), wall - 5 * 60);
+        let july = wall + 212 * 24 * 60;
+        assert_eq!(profile_zone_minutes_in(july, None, Some("America/New_York")), july - 4 * 60);
+        // The device offset never counts twice: on a
+        // Makassar device the wall grid already reads
+        // 18:00, so a Makassar profile stands still and
+        // a UTC profile reads back to 10:00.
+        let makassar = tzdb::tz_by_name("Asia/Makassar");
+        assert_eq!(
+            profile_zone_minutes_in(wall + 8 * 60, makassar, Some("Asia/Makassar")),
+            wall + 8 * 60
+        );
+        assert_eq!(profile_zone_minutes_in(wall + 8 * 60, makassar, Some("UTC")), wall);
+        // No zone or an unknown one falls back to the
+        // device reading, the egui rule, never a guess.
+        assert_eq!(profile_zone_minutes_in(wall + 8 * 60, makassar, None), wall + 8 * 60);
+        assert_eq!(
+            profile_zone_minutes_in(wall + 8 * 60, makassar, Some("Nope/Zone")),
+            wall + 8 * 60
+        );
+        // Crossing midnight moves the day with the
+        // clock: Tuesday 20:00 UTC is Wednesday 04:00
+        // in Makassar.
+        let evening = wall + 10 * 60;
+        assert_eq!(profile_zone_minutes_in(evening, None, Some("Asia/Makassar")), evening + 8 * 60);
+        assert_eq!(format_clock(evening + 8 * 60), "04:00");
     }
 
     fn media_message(id: &str, media: MediaKind, timestamp: i64) -> LiveMessage {

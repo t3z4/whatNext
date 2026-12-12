@@ -1259,6 +1259,16 @@ fn manage_profiles(account_open: bool) -> ManageProfiles {
     }
 }
 
+/// The weekday and minute of the day a wall-clock
+/// minute value names. Day zero of the epoch grid was
+/// a Thursday, so the Sunday-first week starts four
+/// days back.
+fn business_weekday_minute(minutes: i64) -> (business::Weekday, u32) {
+    let weekday = business::Weekday::WEEK
+        [usize::try_from((minutes.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0)];
+    (weekday, u32::try_from(minutes.rem_euclid(24 * 60)).unwrap_or(0))
+}
+
 /// The localized restriction notice, the egui
 /// `restriction_message`: the catalog sentence for the
 /// kind, with the end day named in the reader's locale
@@ -12771,13 +12781,19 @@ impl Shell {
         }
     }
 
-    /// The local weekday and minute the business status
-    /// rows read, from the model clock.
-    fn business_now(&self) -> (business::Weekday, u32) {
-        let now_minutes = self.model().now_minutes();
-        let weekday = business::Weekday::WEEK
-            [usize::try_from((now_minutes.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0)];
-        (weekday, u32::try_from(now_minutes.rem_euclid(24 * 60)).unwrap_or(0))
+    /// The weekday and minute the business status rows
+    /// read for `profile`, from the model clock crossed
+    /// into the profile's own timezone, the egui
+    /// `open_status` reading. A profile that names no
+    /// zone, or one still loading, reads on the device
+    /// zone the model clock already stands on.
+    fn business_now(&self, profile: &business::ProfileLoad) -> (business::Weekday, u32) {
+        let timezone = match profile {
+            business::ProfileLoad::Loaded(profile) => profile.hours_timezone.as_deref(),
+            _ => None,
+        };
+        let now_minutes = crate::live::profile_zone_minutes(self.model().now_minutes(), timezone);
+        business_weekday_minute(now_minutes)
     }
 
     /// Opens one chat's business browsing on `page` from
@@ -25663,7 +25679,7 @@ impl Shell {
                     order_placement: &order_placement,
                     order_update: &order_update,
                     catalog_edit: &catalog_edit,
-                    now: Some(self.business_now()),
+                    now: Some(self.business_now(&profile)),
                     width: business::WIDTH,
                     locale: self.locale,
                 };
@@ -26399,7 +26415,7 @@ impl Shell {
         props.business =
             business_profile.as_ref().map(|profile| crate::info_dock::BusinessSection {
                 profile,
-                now: Some(self.business_now()),
+                now: Some(self.business_now(profile)),
                 hours_expanded: self.business_dock_hours_expanded,
             });
         props.subpage = self.drawer_subpage;
@@ -40200,6 +40216,20 @@ mod tests {
     fn manage_profiles_opens_the_switcher_then_settings_home() {
         assert_eq!(manage_profiles(false), ManageProfiles::OpenSwitcher);
         assert_eq!(manage_profiles(true), ManageProfiles::SettingsHome);
+    }
+
+    #[test]
+    fn business_weekday_minute_names_the_profile_zone_day() {
+        // 1 December 2026 is a Tuesday; 20:00 UTC that
+        // day crossed into Makassar is Wednesday 04:00,
+        // so the status row reads Wednesday's hours,
+        // never Tuesday's on the device day.
+        let tuesday_evening = 1_796_119_200 / 60 + 10 * 60;
+        assert_eq!(business_weekday_minute(tuesday_evening), (business::Weekday::Tuesday, 20 * 60));
+        assert_eq!(
+            business_weekday_minute(tuesday_evening + 8 * 60),
+            (business::Weekday::Wednesday, 4 * 60)
+        );
     }
 
     #[test]
