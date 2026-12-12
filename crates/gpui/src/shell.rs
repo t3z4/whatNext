@@ -11155,22 +11155,21 @@ impl Shell {
     /// folds from its own record.
     fn fold_privacy_records(&mut self) {
         for record in self.backend.privacy_records() {
-            let audience = match record.value.as_str() {
-                "all" => settings_deep::Audience::Everyone,
-                "contacts" | "known" => settings_deep::Audience::MyContacts,
-                "none" => settings_deep::Audience::Nobody,
-                "contact_blacklist" => settings_deep::Audience::MyContactsExcept,
-                _ => continue,
+            // Online speaks its own two values; parsing it
+            // through the audience vocabulary first would
+            // drop match_last_seen whole.
+            if record.category == PrivacyCategory::Online {
+                if let Some(online) = settings_deep::OnlineAudience::from_wire(&record.value) {
+                    self.settings_state.online = online;
+                }
+                continue;
+            }
+            let Some(audience) = settings_deep::Audience::from_wire(&record.value) else {
+                continue;
             };
             match record.category {
                 PrivacyCategory::LastSeen => self.settings_state.last_seen = audience,
-                PrivacyCategory::Online => {
-                    self.settings_state.online = if record.value == "match_last_seen" {
-                        settings_deep::OnlineAudience::SameAsLastSeen
-                    } else {
-                        settings_deep::OnlineAudience::Everyone
-                    };
-                }
+                PrivacyCategory::Online => {}
                 PrivacyCategory::ProfilePhoto => {
                     self.settings_state.profile_photo = audience;
                 }
@@ -11245,12 +11244,7 @@ impl Shell {
             let list = self.privacy_list(kind);
             self.backend.set_status_privacy(StatusAudienceMode::Contacts, &list, None, None)
         } else {
-            let value = match audience {
-                settings_deep::Audience::Everyone => "all",
-                settings_deep::Audience::MyContacts => "contacts",
-                settings_deep::Audience::Nobody => "none",
-                _ => "contacts",
-            };
+            let value = audience.wire().unwrap_or("contacts");
             match Self::privacy_category(kind) {
                 Some(category) => self.backend.set_privacy_value(category, value),
                 None => Ok(()),
@@ -12346,10 +12340,7 @@ impl Shell {
                 return;
             }
             SettingsAction::SetOnlineAudience(online) => {
-                let value = match online {
-                    settings_deep::OnlineAudience::Everyone => "all",
-                    settings_deep::OnlineAudience::SameAsLastSeen => "match_last_seen",
-                };
+                let value = online.wire();
                 match self.backend.set_privacy_value(PrivacyCategory::Online, value) {
                     Ok(()) => {
                         self.settings_state.apply(action);
@@ -12364,6 +12355,27 @@ impl Shell {
             }
             SettingsAction::TogglePrivacyContact { kind, index } => {
                 self.toggle_privacy_contact(kind, index, cx);
+                return;
+            }
+            SettingsAction::ToggleStatusCrossPost { facebook } => {
+                // The egui cross-post rows: the standing
+                // record rewrites with the one flag flipped,
+                // audience and list kept whole.
+                let record = self.backend.status_audience().unwrap_or_default();
+                let mode = match record.mode {
+                    StatusAudienceMode::Contacts => status::AudienceMode::Contacts,
+                    StatusAudienceMode::Except => status::AudienceMode::Except,
+                    StatusAudienceMode::ShareWith => status::AudienceMode::ShareWith,
+                    StatusAudienceMode::CloseFriends => status::AudienceMode::CloseFriends,
+                };
+                if facebook {
+                    let on = !record.share_facebook;
+                    self.write_status_privacy(mode, record.list, Some(on), None, cx);
+                } else {
+                    let on = !record.share_instagram;
+                    self.write_status_privacy(mode, record.list, None, Some(on), cx);
+                }
+                self.fold_privacy_records();
                 return;
             }
             SettingsAction::OpenPage(SettingsPage::Storage | SettingsPage::ManageStorage) => {
@@ -25172,6 +25184,17 @@ impl Shell {
         props.blocked = &blocked;
         props.locked_chats = &locked;
         props.privacy_contacts = &privacy_contacts;
+        let status_record = self.backend.status_audience().unwrap_or_default();
+        props.status_share_facebook = status_record.share_facebook;
+        props.status_share_instagram = status_record.share_instagram;
+        props.audience_list_count = match page.unwrap_or(self.settings_state.page) {
+            SettingsPage::PrivacyAudience(kind) | SettingsPage::PrivacyContacts(kind)
+                if kind != settings_deep::AudienceKind::Status =>
+            {
+                self.privacy_list(kind).len()
+            }
+            _ => status_record.list.len(),
+        };
         props.version = Some(env!("CARGO_PKG_VERSION"));
         props.storage = self.storage_report.as_ref().map(|report| settings_deep::StorageUsage {
             chats_bytes: report.chats_bytes,

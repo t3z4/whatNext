@@ -7,8 +7,8 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1818 keys) and the module tables in
-//! `calls`, `channels`, `communities` and `status` (237
+//! this central catalog (1828 keys) and the module tables in
+//! `calls`, `channels`, `communities` and `status` (227
 //! keys, no key in two tables), every one of the 1482 egui
 //! keys resolves in both locales, plus 573 keys only
 //! GPUI carries. Extend this table
@@ -1503,10 +1503,20 @@ pub const EN: &[(&str, &str)] = &[
     ("privacy.read_receipts_caption", "If you turn this off, you won't send or receive read receipts. Read receipts are always sent for group chats."),
     ("privacy.same_as_last_seen", "Same as last seen"),
     ("privacy.status_close_friends", "Close friends"),
+    ("privacy.status_close_friends_include", "Include people"),
     ("privacy.status_contacts", "My contacts"),
+    ("privacy.status_cross_post_caption", "Also share my status to"),
+    ("privacy.status_except", "My contacts except"),
+    ("privacy.status_excluded_count", "{count} contacts excluded"),
+    ("privacy.status_excluded_short", "{count} excluded"),
+    ("privacy.status_included_count", "{count} included"),
     ("privacy.status_privacy_caption", "Audience who can see my status"),
     ("privacy.status_privacy_footnote", "Privacy changes won't affect statuses you've already shared."),
     ("privacy.status_row", "Status"),
+    ("privacy.status_share_facebook", "Share to Facebook"),
+    ("privacy.status_share_instagram", "Share to Instagram"),
+    ("privacy.status_share_with", "Only share with"),
+    ("privacy.status_shared_count", "Only share with {count} contacts"),
     ("privacy.who_can_see", "Who can see my personal information"),
     ("profile.about", "About"),
     ("profile.add", "Add"),
@@ -3339,10 +3349,20 @@ pub const ID: &[(&str, &str)] = &[
     ("privacy.read_receipts_caption", "Jika Anda mematikan ini, Anda tidak akan mengirim atau menerima laporan dibaca. Laporan dibaca selalu dikirim untuk chat grup."),
     ("privacy.same_as_last_seen", "Sama seperti terakhir dilihat"),
     ("privacy.status_close_friends", "Teman dekat"),
+    ("privacy.status_close_friends_include", "Sertakan orang"),
     ("privacy.status_contacts", "Kontak saya"),
+    ("privacy.status_cross_post_caption", "Bagikan juga status saya ke"),
+    ("privacy.status_except", "Kontak saya kecuali"),
+    ("privacy.status_excluded_count", "{count} kontak dikecualikan"),
+    ("privacy.status_excluded_short", "{count} dikecualikan"),
+    ("privacy.status_included_count", "{count} disertakan"),
     ("privacy.status_privacy_caption", "Audiens yang bisa melihat status saya"),
     ("privacy.status_privacy_footnote", "Perubahan pengaturan privasi tidak akan memengaruhi status yang telah Anda bagikan sebelumnya."),
     ("privacy.status_row", "Status"),
+    ("privacy.status_share_facebook", "Bagikan ke Facebook"),
+    ("privacy.status_share_instagram", "Bagikan ke Instagram"),
+    ("privacy.status_share_with", "Hanya bagikan kepada"),
+    ("privacy.status_shared_count", "Hanya bagikan kepada {count} kontak"),
     ("privacy.who_can_see", "Siapa yang dapat melihat info pribadi saya"),
     ("profile.about", "Tentang"),
     ("profile.add", "Tambah"),
@@ -3942,7 +3962,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1818, "central catalog key count");
+            assert_eq!(table.len(), 1828, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4896,11 +4916,16 @@ mod tests {
         // already carried, and the labels lane catalog
         // item editor names its two new validation keys
         // and the catalog edit unavailable line through
-        // the catalog. 3078 at batch 38: the conversation
+        // the catalog. 3099 at batch 38: the conversation
         // lane emoji catalog carries the egui keyword
         // table, so the shell and shots standing-set
-        // tables naming the 24 emoji.name keys retire.
-        assert_eq!(checked, 3078, "statically named lookup keys scanned");
+        // tables naming the 24 emoji.name keys retire,
+        // and the shell lane privacy page names the
+        // status count, cross-post and learn more keys
+        // through the central catalog, the ten status
+        // keys having moved there from the status module
+        // table.
+        assert_eq!(checked, 3099, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17186,10 +17211,12 @@ mod tests {
         // chat list lane picker community.new site, and
         // the labels lane two new validation keys with
         // their catalog rows, lookup and test sites, and
-        // the catalog edit unavailable lookup site. 7338
+        // the catalog edit unavailable lookup site. 7350
         // at batch 38: the same 48 retired emoji.name
-        // literal sites leave the scan.
-        assert_eq!(checked, 7338, "key-shaped literal sites scanned");
+        // literal sites leave the scan, and the shell
+        // lane privacy count, cross-post and learn more
+        // lookup and test sites land.
+        assert_eq!(checked, 7350, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17827,6 +17854,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x35cc_7080_e1c2_65f0, "a table value changed; see the test note");
+        assert_eq!(hash, 0xe121_9371_51a6_e7e8, "a table value changed; see the test note");
     }
 }

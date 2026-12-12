@@ -405,8 +405,9 @@ impl AudienceKind {
 
     /// The audiences the native picker offers for this row.
     /// Status is contacts-based with list audiences and no
-    /// Everyone or Nobody; groups drop Nobody; the rest carry
-    /// the full set.
+    /// Everyone or Nobody; groups drop Nobody; calls carry
+    /// the egui calladd set (everyone, known contacts, my
+    /// contacts); the rest carry the full set.
     #[must_use]
     pub const fn options(self) -> &'static [Audience] {
         match self {
@@ -417,7 +418,7 @@ impl AudienceKind {
                 Audience::CloseFriends,
             ],
             Self::Groups => &[Audience::Everyone, Audience::MyContacts, Audience::MyContactsExcept],
-            Self::Calls => &[Audience::Everyone, Audience::MyContacts],
+            Self::Calls => &[Audience::Everyone, Audience::KnownContacts, Audience::MyContacts],
             Self::LastSeen | Self::ProfilePhoto | Self::About => &[
                 Audience::Everyone,
                 Audience::MyContacts,
@@ -439,6 +440,9 @@ pub enum Audience {
     Everyone,
     /// My contacts.
     MyContacts,
+    /// Known contacts, the calls audience between everyone
+    /// and my contacts (people the user has messaged).
+    KnownContacts,
     /// My contacts except a caller-held list.
     MyContactsExcept,
     /// Only share with a caller-held list (status).
@@ -456,6 +460,7 @@ impl Audience {
         match self {
             Self::Everyone => "Everyone",
             Self::MyContacts => "My contacts",
+            Self::KnownContacts => "Known contacts",
             Self::MyContactsExcept => "My contacts except...",
             Self::OnlyShareWith => "Only share with...",
             Self::CloseFriends => "Close friends",
@@ -469,6 +474,7 @@ impl Audience {
         match self {
             Self::Everyone => "profile.everyone",
             Self::MyContacts => "privacy.status_contacts",
+            Self::KnownContacts => "privacy.known_contacts",
             Self::MyContactsExcept => "privacy.contacts_except",
             Self::OnlyShareWith => "privacy.only_share_with",
             Self::CloseFriends => "privacy.status_close_friends",
@@ -493,10 +499,64 @@ impl Audience {
             Self::Everyone => Privacy::Everyone,
             Self::Nobody => Privacy::Nobody,
             Self::MyContacts
+            | Self::KnownContacts
             | Self::MyContactsExcept
             | Self::OnlyShareWith
             | Self::CloseFriends => Privacy::MyContacts,
         }
+    }
+
+    /// The wire value a plain audience writes, in the
+    /// protocol spellings the egui privacy page sends.
+    /// List audiences return `None`: they write through
+    /// their exception or status list, never bare, the
+    /// egui no-withdrawal rule.
+    #[must_use]
+    pub const fn wire(self) -> Option<&'static str> {
+        match self {
+            Self::Everyone => Some("all"),
+            Self::MyContacts => Some("contacts"),
+            Self::KnownContacts => Some("known"),
+            Self::Nobody => Some("none"),
+            Self::MyContactsExcept | Self::OnlyShareWith | Self::CloseFriends => None,
+        }
+    }
+
+    /// The audience a fetched wire value names. `known`
+    /// stays its own audience, never folded into my
+    /// contacts; a value outside the vocabulary returns
+    /// `None` so the standing row keeps its last known
+    /// value instead of a guessed neighbour.
+    #[must_use]
+    pub fn from_wire(value: &str) -> Option<Self> {
+        match value {
+            "all" => Some(Self::Everyone),
+            "contacts" => Some(Self::MyContacts),
+            "known" => Some(Self::KnownContacts),
+            "none" => Some(Self::Nobody),
+            "contact_blacklist" => Some(Self::MyContactsExcept),
+            _ => None,
+        }
+    }
+}
+
+/// The Privacy row value for the status audience, the
+/// egui `status_audience_label` wording: a list audience
+/// reads as its list size, the plain audience as its name.
+#[must_use]
+pub fn status_audience_value(audience: Audience, count: usize, locale: Locale) -> String {
+    let counted = |key: &'static str, fallback: &'static str| {
+        label(key, fallback, locale).replace("{count}", &count.to_string())
+    };
+    match audience {
+        Audience::MyContactsExcept => {
+            counted("privacy.status_excluded_count", "{count} contacts excluded")
+        }
+        Audience::OnlyShareWith => {
+            counted("privacy.status_shared_count", "Only share with {count} contacts")
+        }
+        Audience::CloseFriends => counted("privacy.status_included_count", "{count} included"),
+        _ => label("privacy.status_contacts", "My contacts", locale).to_string(),
     }
 }
 
@@ -530,6 +590,28 @@ impl OnlineAudience {
         match self {
             Self::Everyone => "profile.everyone",
             Self::SameAsLastSeen => "privacy.same_as_last_seen",
+        }
+    }
+
+    /// The wire value this choice writes (`online`
+    /// accepts only these two, the egui cycle).
+    #[must_use]
+    pub const fn wire(self) -> &'static str {
+        match self {
+            Self::Everyone => "all",
+            Self::SameAsLastSeen => "match_last_seen",
+        }
+    }
+
+    /// The choice a fetched wire value names; anything
+    /// else returns `None` and the standing row keeps
+    /// its last known value.
+    #[must_use]
+    pub fn from_wire(value: &str) -> Option<Self> {
+        match value {
+            "all" => Some(Self::Everyone),
+            "match_last_seen" => Some(Self::SameAsLastSeen),
+            _ => None,
         }
     }
 }
@@ -2030,6 +2112,7 @@ impl SettingsDeepState {
             | SettingsAction::CancelGradientStop
             | SettingsAction::LockNow
             | SettingsAction::TogglePrivacyContact { .. }
+            | SettingsAction::ToggleStatusCrossPost { .. }
             | SettingsAction::ChangeAppLockCode => false,
         }
     }
@@ -2133,6 +2216,13 @@ pub enum SettingsAction {
         kind: AudienceKind,
         /// Index into the caller's privacy contacts.
         index: usize,
+    },
+    /// Privacy status page: a cross-post switch flipped.
+    /// The caller writes the standing status record with
+    /// the one flag changed, the egui cross-post rows.
+    ToggleStatusCrossPost {
+        /// True for Facebook, false for Instagram.
+        facebook: bool,
     },
     /// Blocked page: block a contact (picker).
     BlockContact,
@@ -2432,6 +2522,17 @@ pub struct SettingsDeepProps<'a> {
     /// Contacts the privacy list picker offers, caller
     /// order, checked state resolved by the caller.
     pub privacy_contacts: &'a [PrivacyContact<'a>],
+    /// Size of the standing privacy list the open page
+    /// names: the status audience list on the Privacy
+    /// page and its status picker, the exception list on
+    /// an audience picker. The rows read it as the egui
+    /// count lines; it never invents a size.
+    pub audience_list_count: usize,
+    /// Status cross-post flags from the standing record,
+    /// painted on the Privacy status page.
+    pub status_share_facebook: bool,
+    /// See `status_share_facebook`.
+    pub status_share_instagram: bool,
     /// Measured storage; `None` prints the pending line.
     pub storage: Option<StorageUsage>,
     /// Per-chat media rows for the manage page, caller
@@ -2489,6 +2590,9 @@ impl<'a> SettingsDeepProps<'a> {
             blocked: &[],
             locked_chats: &[],
             privacy_contacts: &[],
+            audience_list_count: 0,
+            status_share_facebook: false,
+            status_share_instagram: false,
             storage: None,
             manage_rows: &[],
             last_backup: None,
@@ -4688,7 +4792,7 @@ fn privacy_body<T: 'static>(
         audience_row(
             AudienceKind::Status,
             "settings-privacy-status",
-            label(state.status_audience.label_key(), state.status_audience.label(), props.locale).to_string(),
+            status_audience_value(state.status_audience, props.audience_list_count, props.locale),
             cx,
         ),
         switch_row(
@@ -4744,13 +4848,28 @@ fn privacy_body<T: 'static>(
             cx,
             on_action,
         ),
-        section_label(theme, label("settings.panel_advanced", "Advanced", props.locale)).into_any_element(),
+        section_label(theme, label("privacy.advanced_group", "Advanced", props.locale)).into_any_element(),
         switch_row(
             props,
             "settings-privacy-link-previews",
             label("privacy.disable_link_previews", "Disable link previews", props.locale),
             label("privacy.disable_link_previews_desc", "To help protect your IP address, previews for links you share in chats will no longer be generated.", props.locale),
             SettingToggle::DisableLinkPreviews,
+            cx,
+            on_action,
+        ),
+        // The egui row's green Learn more link, its own
+        // row here so the tap opens the Help Center and
+        // never toggles the switch above it.
+        row(
+            props,
+            "settings-privacy-link-previews-learn".into(),
+            None,
+            label("privacy.learn_more", "Learn more", props.locale).to_string(),
+            String::new(),
+            Trailing::None,
+            false,
+            SettingsAction::OpenHelpCenter,
             cx,
             on_action,
         ),
@@ -4797,16 +4916,51 @@ fn audience_body<T: 'static>(
     }
     for (index, audience) in kind.options().iter().enumerate() {
         let audience = *audience;
+        // The status rows carry the egui sublines: the
+        // list sizes under the list audiences and the
+        // include line under close friends.
+        let subtitle = if kind == AudienceKind::Status {
+            match audience {
+                Audience::MyContactsExcept => {
+                    label("privacy.status_excluded_short", "{count} excluded", props.locale)
+                        .replace("{count}", &props.audience_list_count.to_string())
+                }
+                Audience::OnlyShareWith => status_audience_value(
+                    Audience::OnlyShareWith,
+                    props.audience_list_count,
+                    props.locale,
+                ),
+                Audience::CloseFriends => {
+                    label("privacy.status_close_friends_include", "Include people", props.locale)
+                        .to_string()
+                }
+                _ => String::new(),
+            }
+        } else {
+            String::new()
+        };
         children.push(radio_row(
             props,
             ("settings-audience", index),
             label(audience.label_key(), audience.label(), props.locale),
-            "",
+            subtitle,
             state.audience(kind) == audience,
             SettingsAction::SetAudience { kind, audience },
             cx,
             on_action,
         ));
+    }
+    // A standing exception audience reads its list size
+    // under the radios, the egui audience page line.
+    if kind != AudienceKind::Status && state.audience(kind) == Audience::MyContactsExcept {
+        children.push(
+            prose(
+                theme,
+                &label("privacy.status_excluded_count", "{count} contacts excluded", props.locale)
+                    .replace("{count}", &props.audience_list_count.to_string()),
+            )
+            .into_any_element(),
+        );
     }
     if kind == AudienceKind::LastSeen {
         children.push(
@@ -4822,7 +4976,7 @@ fn audience_body<T: 'static>(
                 props,
                 ("settings-online", index),
                 label(online.label_key(), online.label(), props.locale),
-                "",
+                String::new(),
                 state.online == online,
                 SettingsAction::SetOnlineAudience(online),
                 cx,
@@ -4838,6 +4992,44 @@ fn audience_body<T: 'static>(
         );
     }
     if kind == AudienceKind::Status {
+        // The egui status section's cross-post rows under
+        // the audience list, writing the same record.
+        children.push(
+            section_label(
+                theme,
+                label("privacy.status_cross_post_caption", "Also share my status to", props.locale),
+            )
+            .into_any_element(),
+        );
+        for (facebook, on, id, key, fallback) in [
+            (
+                true,
+                props.status_share_facebook,
+                "settings-privacy-status-facebook",
+                "privacy.status_share_facebook",
+                "Share to Facebook",
+            ),
+            (
+                false,
+                props.status_share_instagram,
+                "settings-privacy-status-instagram",
+                "privacy.status_share_instagram",
+                "Share to Instagram",
+            ),
+        ] {
+            children.push(row(
+                props,
+                id.into(),
+                None,
+                label(key, fallback, props.locale).to_string(),
+                String::new(),
+                Trailing::Switch(on),
+                false,
+                SettingsAction::ToggleStatusCrossPost { facebook },
+                cx,
+                on_action,
+            ));
+        }
         children.push(
             prose(
                 theme,
@@ -4850,7 +5042,7 @@ fn audience_body<T: 'static>(
             .into_any_element(),
         );
     }
-    if kind.options().iter().any(|audience| audience.needs_list()) {
+    if kind != AudienceKind::Status && kind.options().iter().any(|audience| audience.needs_list()) {
         children.push(
             prose(
                 theme,
@@ -5051,7 +5243,7 @@ fn timer_body<T: 'static>(
             props,
             ("settings-timer", index),
             label(timer.label_key(), timer.label(), props.locale),
-            "",
+            String::new(),
             props.state.default_timer == timer,
             SettingsAction::SetDefaultTimer(timer),
             cx,
@@ -5362,7 +5554,7 @@ fn theme_body<T: 'static>(
             props,
             ("settings-theme", index),
             label(choice.label_key(), choice.label(), props.locale),
-            "",
+            String::new(),
             props.state.theme_choice == choice,
             SettingsAction::SetThemeChoice(choice),
             cx,
@@ -5572,7 +5764,7 @@ fn font_size_body<T: 'static>(
             props,
             ("settings-font-size", index),
             label(choice.label_key(), choice.label(), props.locale),
-            "",
+            String::new(),
             props.state.font_size == choice,
             SettingsAction::SetFontSize(choice),
             cx,
@@ -7449,7 +7641,7 @@ fn radio_row<T: 'static>(
     props: &SettingsDeepProps<'_>,
     id: (&'static str, usize),
     label: &'static str,
-    subtitle: &'static str,
+    subtitle: String,
     selected: bool,
     action: SettingsAction,
     cx: &mut Context<T>,
@@ -7460,7 +7652,7 @@ fn radio_row<T: 'static>(
         id.into(),
         None,
         label.to_string(),
-        subtitle.to_string(),
+        subtitle,
         Trailing::Radio(selected),
         false,
         action,
@@ -7995,6 +8187,45 @@ mod tests {
         assert!(!Audience::Everyone.needs_list());
         assert_eq!(Audience::Nobody.to_model(), Privacy::Nobody);
         assert_eq!(Audience::OnlyShareWith.to_model(), Privacy::MyContacts);
+        // The egui calladd set whole, in its order: known
+        // contacts stands between everyone and my contacts
+        // and writes its own wire value.
+        assert_eq!(
+            AudienceKind::Calls.options(),
+            &[Audience::Everyone, Audience::KnownContacts, Audience::MyContacts]
+        );
+        assert_eq!(Audience::KnownContacts.wire(), Some("known"));
+        assert_eq!(Audience::from_wire("known"), Some(Audience::KnownContacts));
+        assert_ne!(Audience::from_wire("known"), Some(Audience::MyContacts));
+        assert_eq!(Audience::MyContactsExcept.wire(), None, "list audiences never write bare");
+        assert_eq!(Audience::from_wire("some_future_value"), None);
+        // The online pair round-trips through its wire
+        // spellings, match_last_seen included.
+        for online in OnlineAudience::ALL {
+            assert_eq!(OnlineAudience::from_wire(online.wire()), Some(online));
+        }
+        assert_eq!(OnlineAudience::from_wire("contacts"), None);
+    }
+
+    #[test]
+    fn status_audience_value_reads_the_egui_count_lines() {
+        assert_eq!(status_audience_value(Audience::MyContacts, 7, Locale::En), "My contacts");
+        assert_eq!(
+            status_audience_value(Audience::MyContactsExcept, 7, Locale::En),
+            "7 contacts excluded"
+        );
+        assert_eq!(
+            status_audience_value(Audience::OnlyShareWith, 3, Locale::En),
+            "Only share with 3 contacts"
+        );
+        assert_eq!(status_audience_value(Audience::CloseFriends, 2, Locale::En), "2 included");
+        assert_eq!(
+            status_audience_value(Audience::MyContactsExcept, 7, Locale::Id),
+            "7 kontak dikecualikan"
+        );
+        // The cross-post tap is the caller's to write.
+        let mut state = SettingsDeepState::default();
+        assert!(!state.apply(SettingsAction::ToggleStatusCrossPost { facebook: true }));
     }
 
     #[test]
