@@ -13643,6 +13643,11 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
+            BusinessAction::RetryCategories => {
+                let _ = self.backend.request_business_categories();
+                self.drain_backend_events();
+                cx.notify();
+            }
             BusinessAction::MessageBusiness(product_id) => {
                 // The message action opens the business's
                 // chat (the browsed chat, or the self chat
@@ -26345,6 +26350,17 @@ impl Shell {
                 let quick_replies =
                     if browse.is_some() { Vec::new() } else { self.business_quick_reply_props() };
                 let labels = if browse.is_some() { Vec::new() } else { self.label_props() };
+                let category_directory = if browse.is_some() {
+                    business::CategoryDirectory::default()
+                } else {
+                    let directory = self.backend.business_categories();
+                    business::CategoryDirectory {
+                        names: directory.categories.into_iter().map(|c| c.name).collect(),
+                        loading: directory.loading,
+                        failed: directory.failed,
+                        landed: directory.landed,
+                    }
+                };
                 let lists_roster = if browse.is_none()
                     && self.business_state.page == business::BusinessPage::ListsCreate
                 {
@@ -26389,6 +26405,7 @@ impl Shell {
                     order_load: order_load.as_ref(),
                     quick_replies: &quick_replies,
                     labels: &labels,
+                    category_directory: &category_directory,
                     lists_roster: &lists_roster,
                     payments: &self.business_payments,
                     payment_methods: &[],

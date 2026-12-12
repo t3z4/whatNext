@@ -13576,3 +13576,54 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 44 labels lane (branch `feat/gpui-labels44`
+  over batch 43 `724dada`), the own business profile
+  categories audited against the egui editor. The
+  kept chips could only leave: the draft claimed the
+  protocol offers no category directory to a linked
+  device, so nothing could join, and an empty draft
+  painted "No more categories to add" whether or not
+  a directory stood behind it, where the egui editor
+  fetches the directory and offers its remaining
+  categories as outlined chips under the kept filled
+  chips, three at most. The directory the port
+  already fetches now rides the props with its
+  loading, failed and landed standings: under the
+  cap the offered names paint as outlined chips a
+  tap adds to the draft (kept names leave the row, a
+  repeated directory name offers once, the fourth
+  refuses), an unlanded directory paints its loading
+  rows or its failure with the retry the shell
+  re-asks through the port, and the empty line
+  paints only once a landed directory has nothing
+  left to offer. The save delta already mapped a
+  kept name to its directory id and re-appended the
+  over-cap extras, so an added category saves
+  through the standing path unchanged. One test
+  locks the offered row, the cap, the remove and
+  re-offer, and the retry handing back to the
+  caller. The i18n pins move to 3031 checked and
+  7320 dotted for the retry lookup site, 1829
+  central keys and 574 GPUI-only unchanged. Gate on
+  the lane box (folk-labels38,
+  endless-salmon-74692, rust large aarch64, https
+  clone reset to `724dada` plus the lane patch with
+  sha256
+  5457fc3e4f8edda6ad7909a390d7f80dc58aeff8abd716b12587a234552d3d9a
+  identical local and box before this entry, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 987 gpui-app tests
+  passed in the default configuration (986 before,
+  1 new) and 1030 with `headless-shots` (1029
+  before, 1 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no standing shot opens the
+  own profile editor over a landed directory. Still
+  UNVERIFIED: native-reference pixel pairs, GPU
+  window paint and frame time, adding a category
+  live in a real window against a real account, a
+  directory carrying two categories under one name
+  (the offered row names it once and the delta
+  takes the first id), live QR pairing, Windows
+  and macOS.

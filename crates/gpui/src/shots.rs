@@ -3339,6 +3339,11 @@ mod driver {
                     let automatic_messages = business::BusinessActionAvailability::Unavailable(
                         "Automatic messages are not available on linked devices yet".to_owned(),
                     );
+                    let category_directory = business::CategoryDirectory {
+                        names: vec!["Cafe".to_owned(), "Bakery".to_owned()],
+                        landed: true,
+                        ..business::CategoryDirectory::default()
+                    };
                     let props = business::BusinessProps {
                         theme,
                         state: &self.business_state,
@@ -3351,6 +3356,7 @@ mod driver {
                         order_load: None,
                         quick_replies: &quick_replies,
                         labels: &labels,
+                        category_directory: &category_directory,
                         lists_roster: &[],
                         payments: &self.business_payments,
                         payment_methods: &[],
