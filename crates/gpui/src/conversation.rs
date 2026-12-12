@@ -2403,6 +2403,9 @@ fn bubble<T: 'static>(
     if row.first_in_run && !row.channel_post {
         bubble = bubble.child(tail_triangle(outgoing, fill));
     }
+    if let Some((label, many)) = message.forwarded_label(locale) {
+        bubble = bubble.child(forwarded_line(theme, label, many));
+    }
     if let Some(name) = &row.sender_name {
         bubble = bubble.child(
             div()
@@ -2485,6 +2488,36 @@ fn bubble<T: 'static>(
         );
     }
     bubble
+}
+
+/// The forwarded line at the top of the bubble head
+/// stack: the forward glyph (doubled, overlapping by
+/// 5 pt, for the many-times variant) in the faintest
+/// tone, then the label in 12 pt oblique in the
+/// secondary tone, the egui head line whole.
+fn forwarded_line(theme: Theme, label: &str, many: bool) -> Div {
+    let colors = theme.colors;
+    let glyph_w = icons::SIZE_BADGE + if many { 5.0 } else { 0.0 };
+    let mut glyphs = div().relative().flex_none().w(px(glyph_w)).h(px(icons::SIZE_BADGE)).child(
+        div().absolute().left(px(0.0)).top(px(0.0)).child(icons::element_resting(
+            Icon::Forward,
+            icons::SIZE_BADGE,
+            colors.text_faint,
+        )),
+    );
+    if many {
+        glyphs =
+            glyphs.child(div().absolute().left(px(5.0)).top(px(0.0)).child(
+                icons::element_resting(Icon::Forward, icons::SIZE_BADGE, colors.text_faint),
+            ));
+    }
+    div().flex().items_center().gap(px(4.0)).pb(px(4.0)).child(glyphs).child(
+        div()
+            .italic()
+            .text_color(colors.text_secondary.gpui())
+            .text_size(px(12.0))
+            .child(label.to_owned()),
+    )
 }
 
 /// The bubble tail: the native triangle fused to

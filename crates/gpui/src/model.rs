@@ -438,6 +438,11 @@ impl MentionSpan {
     }
 }
 
+/// The forwarding score at which WhatsApp labels a
+/// message forwarded many times, the backend
+/// `FORWARDED_MANY_TIMES_THRESHOLD` whole.
+pub const FORWARDED_MANY_TIMES_THRESHOLD: u32 = 5;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub id: MessageId,
@@ -471,6 +476,17 @@ pub struct Message {
     /// Pinned in the chat by someone, the wire
     /// `LiveMessage.pinned` / core `Message.pinned`.
     pub pinned: bool,
+    /// The message arrived as a forward, the wire
+    /// `LiveMessage.forwarded` / core `Message.forwarded`:
+    /// the bubble head carries the forwarded line.
+    pub forwarded: bool,
+    /// How many chats the message was forwarded through
+    /// before it arrived, the wire `forwarding_score`.
+    /// At [`FORWARDED_MANY_TIMES_THRESHOLD`] and above
+    /// the head line reads forwarded many times, the
+    /// backend threshold whole. `0` for a message that
+    /// is not a forward.
+    pub forwarding_score: u32,
     /// Deleted for everyone: the tombstone stands, the
     /// body and media are gone, the core `deleted` flag.
     pub deleted: bool,
@@ -585,6 +601,8 @@ impl Message {
             status: MessageStatus::Read,
             starred: false,
             pinned: false,
+            forwarded: false,
+            forwarding_score: 0,
             deleted: false,
             reply_to: None,
             quoted_sender: None,
@@ -620,6 +638,25 @@ impl Message {
     #[must_use]
     pub fn is_outgoing(&self) -> bool {
         self.sender == Sender::Me
+    }
+
+    /// The forwarded line the bubble head carries, and
+    /// whether it is the many-times variant: driven by
+    /// the message's own forward metadata, the plain
+    /// label for a forwarded message and the many-times
+    /// label once the forwarding score reaches the
+    /// threshold, the egui `forwarded_label`. `None`
+    /// when the message was not forwarded.
+    #[must_use]
+    pub fn forwarded_label(&self, locale: crate::i18n::Locale) -> Option<(&'static str, bool)> {
+        if !self.forwarded {
+            return None;
+        }
+        if self.forwarding_score >= FORWARDED_MANY_TIMES_THRESHOLD {
+            Some((crate::i18n::t("message.forwarded_many", locale), true))
+        } else {
+            Some((crate::i18n::t("message.forwarded", locale), false))
+        }
     }
 
     /// The text surfaces paint: the mention-resolved
@@ -2597,6 +2634,14 @@ impl DemoModel {
             original.voice_waveform.clone(),
             (original.video_secs, original.gif_playback, original.video_source.clone()),
         );
+        // The copy joins the forwarding chain: marked
+        // forwarded, one more hop when the original was
+        // itself a forward, the egui demo forward.
+        let forwarding_score = if original.forwarded {
+            original.forwarding_score.saturating_add(1)
+        } else {
+            original.forwarding_score
+        };
         // A forwarded poll or event is a fresh one in
         // the target chat: its shape carries, its votes
         // and answers stay behind with the original.
@@ -2626,6 +2671,8 @@ impl DemoModel {
             copy.video_source = video.2;
             copy.poll = poll;
             copy.event = event;
+            copy.forwarded = true;
+            copy.forwarding_score = forwarding_score;
         }
         Some(id)
     }
@@ -4316,6 +4363,32 @@ mod tests {
         assert_eq!((event.going, event.maybe, event.not_going), (0, 0, 0));
         assert_eq!(event.my_rsvp, None);
         assert!(!event.canceled, "the forwarded copy starts uncanceled");
+    }
+
+    #[test]
+    fn forwarded_label_follows_the_forward_metadata() {
+        let locale = crate::i18n::Locale::default();
+        let mut message = Message::outgoing(1, 1, "hello", 0);
+        assert_eq!(message.forwarded_label(locale), None);
+        message.forwarded = true;
+        message.forwarding_score = 1;
+        assert_eq!(message.forwarded_label(locale), Some(("Forwarded", false)));
+        message.forwarding_score = FORWARDED_MANY_TIMES_THRESHOLD - 1;
+        assert_eq!(message.forwarded_label(locale), Some(("Forwarded", false)));
+        message.forwarding_score = FORWARDED_MANY_TIMES_THRESHOLD;
+        assert_eq!(message.forwarded_label(locale), Some(("Forwarded many times", true)));
+        // The demo forward joins the chain: the copy is
+        // marked forwarded and counts one more hop.
+        let mut model = DemoModel::demo();
+        if let Some(original) = model.messages.iter_mut().find(|m| m.id == MessageId(14)) {
+            original.forwarded = true;
+            original.forwarding_score = FORWARDED_MANY_TIMES_THRESHOLD - 1;
+        }
+        let copy_id = model.forward_message_to(MessageId(14), ChatId(1)).unwrap();
+        let copy = model.message(copy_id).unwrap();
+        assert!(copy.forwarded);
+        assert_eq!(copy.forwarding_score, FORWARDED_MANY_TIMES_THRESHOLD);
+        assert_eq!(copy.forwarded_label(locale), Some(("Forwarded many times", true)));
     }
 
     #[test]
