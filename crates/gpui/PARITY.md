@@ -11229,3 +11229,59 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 36 bug bundle lane (branch
+  `feat/gpui-bugbundle36` over batch 35 integration
+  `a0425c0`, the remainder the batch 35 bug bundle
+  entry left, audited against the egui notice
+  sites). Backend failure settlements still queued
+  as info outside the `Err` sites, so they dismissed
+  themselves unseen and never landed in the bug
+  center, where egui raises `Notice::error` for
+  each. The community refusals (subgroup create,
+  deactivate and exit, link and unlink, member
+  remove and admin, invite fetch and reset, and
+  the created community picture with no parent
+  group), the group management refusals, and the
+  channel picture, poll and post edit refusals now
+  queue in the error voice; a settled join approval
+  and a group success that carries its own words
+  stay info, the egui rule, and the form failures
+  that stand inline alone in egui (community,
+  group and channel create, the invite preview,
+  the channel info save, the profile editor) gain
+  no toast. The business save settle spoke only
+  inline where egui speaks the error notice beside
+  the inline editor failure, and the business name
+  refusal the same; both now queue the error
+  notice too, and the profile failure outside its
+  editor queues error instead of info. The same
+  audit found the generic backend error, the call
+  control failure, the pairing refusal and the
+  account restriction notice still queued as info
+  against their egui error sites; all four queue
+  error now, while the logged out, report sent,
+  missed call, saved to, group created and code
+  expired notices stay info as egui keeps them.
+  One new headless test locks the five settlement
+  families queueing error and landing in the bug
+  center while success words stay info and record
+  nothing. Gate on the lane box (folk-bugbundle36,
+  balanced-hawk-34898, rust large aarch64, https
+  clone at the base plus the lane patch, patch
+  sha256
+  e6ce889c91c07b2e8440e6f9391023c81943f70de60c970f87d1eda875b02e3f
+  identical local and box, system link libraries
+  and cmake installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 923 gpui-app tests passed in
+  the default configuration and 960 with
+  `headless-shots` (959 before, 1 new; 0 failed in
+  both, 1 ignored capture with the feature, 2
+  ignored doc tests). No capture run: no new
+  surface stands, the error card is the batch 34
+  anatomy. Still UNVERIFIED: a backend failure
+  settlement landing in the center live in a real
+  window over a live session, native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.
