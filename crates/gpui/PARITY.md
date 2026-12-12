@@ -11870,3 +11870,39 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 38 labels lane (branch `feat/gpui-labels38`
+  over batch 37 `1719f8c`), auditing the business
+  catalog collection page against egui. The failed
+  view's retry only re-asked the flat page, so a
+  collections failure over a landed empty page left a
+  dead retry and the failure standing; the retry now
+  re-asks whichever legs stand owed, the egui rule.
+  A catalog search only read the collection sections,
+  so a flat-only match read as no results while it
+  stood in the catalog; flat matches no section
+  painted now stand below the sections, hidden ones
+  still out of the browsing catalog. The scroll
+  revision ignored the collections, so sections
+  landing over a flat list of the same item count
+  kept stale cached heights; the revision now carries
+  both legs and the header name. Either leg in flight
+  over standing content states its loading rows at
+  the foot, an empty catalog under a search no longer
+  stacks a second empty state, and an unpriced
+  product's stock or hidden note opens its price line
+  without a dangling separator. Three tests lock the
+  retry plan, the search tail and the revision. Gate
+  once on the lane box (folk-labels38,
+  endless-salmon-74692, rust large aarch64, https
+  clone reset to `1719f8c` plus the lane patch, patch
+  sha256
+  be5530e2eaf89191a943f11d167f3fa8f987a45ab2b7008a25db80bbfb236da8
+  identical local and box before this entry, system
+  link libraries installed on the box, paused after):
+  fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean, 943
+  gpui-app tests passed (0 failed, 2 ignored doc
+  tests). Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, a live catalog and collections fetch
+  against a real business, Windows and macOS.
