@@ -479,6 +479,33 @@ pub fn selection_control_action(stop: &str) -> Option<ConversationAction> {
     }
 }
 
+/// Focus stop ids for the blocked strip and safety card
+/// pills, the same strings the elements stamp, so the
+/// shell registry, the painted ring and the keyboard
+/// activation cannot disagree about identity, the
+/// selection-bar pattern.
+pub const FOCUS_BLOCKED_UNBLOCK: &str = "blocked-strip-unblock";
+/// The safety card's Block pill stop.
+pub const FOCUS_SAFETY_BLOCK: &str = "safety-card-block";
+/// The safety card's Continue pill stop.
+pub const FOCUS_SAFETY_KEEP: &str = "safety-card-keep";
+
+/// The action one blocked-strip or safety-card pill
+/// focus stop activates on Enter or Space, the
+/// keyboard door to the same picks the pointer makes.
+/// The shell dispatch guards each action to the chat
+/// the strip or card still stands over, so a stale
+/// ring answers nothing. `None` for every other stop.
+#[must_use]
+pub fn pill_control_action(stop: &str) -> Option<ConversationAction> {
+    match stop {
+        FOCUS_BLOCKED_UNBLOCK => Some(ConversationAction::UnblockChat),
+        FOCUS_SAFETY_BLOCK => Some(ConversationAction::SafetyBlock),
+        FOCUS_SAFETY_KEEP => Some(ConversationAction::SafetyKeep),
+        _ => None,
+    }
+}
+
 /// How far the picked bubble's wash and keyboard ring
 /// reach past the bubble rect, the egui overlay's
 /// `expand(3.0)`.
@@ -1316,6 +1343,13 @@ pub struct Conversation<'a> {
     /// landing and clears it at the span's end, the
     /// egui highlight state whole.
     pub locate_highlight: Option<(MessageId, u8)>,
+    /// The account's own profile name, for the self
+    /// chat's header title (the own name plus the
+    /// localized "(You)" suffix, the egui
+    /// `display_chat_title`); empty or the placeholder
+    /// default falls back to the stored title inside
+    /// the shared rule.
+    pub own_profile_name: &'a str,
     /// Paint the header back chevron before the avatar:
     /// the single-pane modes only, where the panel page
     /// is not beside the conversation. Two-pane never
@@ -1351,6 +1385,7 @@ impl<'a> Conversation<'a> {
             selection: None,
             focused_stop: None,
             locate_highlight: None,
+            own_profile_name: "",
             show_back: false,
         }
     }
@@ -1424,6 +1459,7 @@ impl<'a> Conversation<'a> {
             .child(header(
                 theme,
                 chat,
+                self.own_profile_name,
                 self.typing,
                 locale,
                 self.show_back,
@@ -1435,7 +1471,7 @@ impl<'a> Conversation<'a> {
                 pane.child(selection_bar(theme, selection, locale, focused_stop, cx, on_action))
             })
             .when(blocked_strip_stands(chat), |pane| {
-                pane.child(blocked_strip(theme, locale, cx, on_action))
+                pane.child(blocked_strip(theme, locale, focused_stop, cx, on_action))
             })
             .child(
                 div()
@@ -1607,6 +1643,7 @@ pub fn blocked_strip_stands(chat: &Chat) -> bool {
 fn blocked_strip<T: 'static>(
     theme: Theme,
     locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
@@ -1631,7 +1668,7 @@ fn blocked_strip<T: 'static>(
             a11y::button(label)
                 .apply(
                     div()
-                        .id("blocked-strip-unblock")
+                        .id(FOCUS_BLOCKED_UNBLOCK)
                         .h(px(40.0))
                         .flex_none()
                         .px(px(16.0))
@@ -1640,6 +1677,9 @@ fn blocked_strip<T: 'static>(
                         .items_center()
                         .justify_center()
                         .bg(colors.bg_search.gpui())
+                        .when(focused_stop == Some(FOCUS_BLOCKED_UNBLOCK), |pill| {
+                            pill.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .text_size(px(14.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(colors.text_primary.gpui())
@@ -1699,6 +1739,7 @@ pub fn safety_card<T: 'static>(
     theme: Theme,
     locale: Locale,
     card_width: f32,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
@@ -1723,6 +1764,9 @@ pub fn safety_card<T: 'static>(
                     .rounded(px(18.0))
                     .border_1()
                     .border_color(colors.border.gpui())
+                    .when(focused_stop == Some(id), |pill| {
+                        pill.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .bg(colors.bubble_in.gpui())
                     .hover(move |style| style.bg(hover.gpui()))
                     .flex()
@@ -1768,14 +1812,14 @@ pub fn safety_card<T: 'static>(
                 .items_center()
                 .gap(px(10.0))
                 .child(pill(
-                    "safety-card-block",
+                    FOCUS_SAFETY_BLOCK,
                     Icon::Block,
                     i18n::t("conversation.safety_block", locale),
                     colors.danger,
                     ConversationAction::SafetyBlock,
                 ))
                 .child(pill(
-                    "safety-card-keep",
+                    FOCUS_SAFETY_KEEP,
                     Icon::CheckCircle,
                     i18n::t("conversation.safety_keep", locale),
                     colors.accent,
@@ -1973,6 +2017,7 @@ pub fn header_badge_stands(chat: &Chat) -> bool {
 fn header<T: 'static>(
     theme: Theme,
     chat: &Chat,
+    own_profile_name: &str,
     typing: Option<&str>,
     locale: Locale,
     show_back: bool,
@@ -2021,7 +2066,8 @@ fn header<T: 'static>(
             }))
     });
 
-    let identity = a11y::button(chat.name.clone())
+    let title = crate::chat_list::display_title(chat, own_profile_name, locale);
+    let identity = a11y::button(title.clone())
         .with_description(presence.clone())
         .apply(
             div()
@@ -2052,7 +2098,7 @@ fn header<T: 'static>(
                                         .text_color(colors.text_primary.gpui())
                                         .text_size(px(theme.type_scale.body))
                                         .line_height(px(theme.type_scale.leading_body2))
-                                        .child(chat.name.clone()),
+                                        .child(title),
                                 )
                                 .when(header_badge_stands(chat), |line| {
                                     line.child(
@@ -5868,6 +5914,21 @@ mod tests {
         let partner = model.chat(ChatId(3)).unwrap();
         assert!(partner.saved);
         assert!(!safety_card_candidate(partner, false, false));
+    }
+
+    #[test]
+    fn pill_stops_map_to_their_strip_and_card_actions() {
+        // Each pill stop activates its own action, and
+        // no other stop answers for a pill.
+        assert_eq!(
+            pill_control_action(FOCUS_BLOCKED_UNBLOCK),
+            Some(ConversationAction::UnblockChat)
+        );
+        assert_eq!(pill_control_action(FOCUS_SAFETY_BLOCK), Some(ConversationAction::SafetyBlock));
+        assert_eq!(pill_control_action(FOCUS_SAFETY_KEEP), Some(ConversationAction::SafetyKeep));
+        assert_eq!(pill_control_action(FOCUS_SELECTION_CLOSE), None);
+        assert_eq!(pill_control_action("conversation"), None);
+        assert_eq!(pill_control_action("composer"), None);
     }
 
     #[test]

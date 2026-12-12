@@ -702,6 +702,13 @@ pub struct InfoDockProps<'a> {
     /// The chat whose info stands open. Name, subtitle, kind,
     /// mute and favorite read from here.
     pub chat: &'a Chat,
+    /// The account's own profile name, for the self
+    /// chat's dock title (the own name plus the
+    /// localized "(You)" suffix, the egui
+    /// `display_chat_title`); empty or the placeholder
+    /// default falls back to the stored title inside
+    /// the shared rule.
+    pub own_profile_name: &'a str,
     /// Current page inside the dock.
     pub subpage: InfoSubpage,
     /// Contact About text, when the contact carries one.
@@ -783,6 +790,7 @@ impl<'a> InfoDockProps<'a> {
             theme,
             locale: Locale::default(),
             chat,
+            own_profile_name: "",
             subpage: InfoSubpage::Root,
             about: None,
             description: None,
@@ -1017,6 +1025,7 @@ struct MemberOwned {
 /// by every item thunk.
 struct RootChrome {
     chat: Chat,
+    own_profile_name: String,
     has_group: bool,
     own_admin: bool,
     member_search_open: bool,
@@ -1206,7 +1215,8 @@ fn root_item_paint<T: 'static>(
 ) -> AnyElement {
     match item {
         RootItem::Identity => {
-            identity_weak(theme, locale, &chrome.chat, weak, on_action).into_any_element()
+            identity_weak(theme, locale, &chrome.chat, &chrome.own_profile_name, weak, on_action)
+                .into_any_element()
         }
         RootItem::Label(label) => section_label(theme, label).into_any_element(),
         RootItem::Prose(text) => prose(theme, text).into_any_element(),
@@ -1306,6 +1316,7 @@ fn root_body<T: 'static>(
         let locale = props.locale;
         let chrome = std::rc::Rc::new(RootChrome {
             chat: props.chat.clone(),
+            own_profile_name: props.own_profile_name.to_owned(),
             has_group: props.group.is_some(),
             own_admin: props.group.is_some_and(|group| group.own_admin),
             member_search_open: props.group.is_some_and(|group| group.member_search_open),
@@ -1377,17 +1388,25 @@ fn identity<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    identity_weak(props.theme, props.locale, props.chat, &cx.entity().downgrade(), on_action)
+    identity_weak(
+        props.theme,
+        props.locale,
+        props.chat,
+        props.own_profile_name,
+        &cx.entity().downgrade(),
+        on_action,
+    )
 }
 
 fn identity_weak<T: 'static>(
     theme: Theme,
     locale: Locale,
     chat: &Chat,
+    own_profile_name: &str,
     weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    let group = chat.is_group();
+    let title = crate::chat_list::display_title(chat, own_profile_name, locale);
     div()
         .flex()
         .flex_col()
@@ -1398,21 +1417,12 @@ fn identity_weak<T: 'static>(
         .child(crate::avatar::seeded_bytes(
             theme,
             &chat.name,
-            if group {
-                crate::avatar::AvatarKind::Group
-            } else {
-                crate::avatar::AvatarKind::Person
-            },
+            crate::avatar::AvatarKind::for_chat(chat),
             chat.photo.as_deref(),
             AVATAR,
             chat.avatar_seed,
         ))
-        .child(
-            div()
-                .pt(px(theme.spacing.s2))
-                .text_size(px(theme.type_scale.heading))
-                .child(chat.name.clone()),
-        )
+        .child(div().pt(px(theme.spacing.s2)).text_size(px(theme.type_scale.heading)).child(title))
         .when(!chat.subtitle.is_empty(), |block| {
             block.child(
                 div()
@@ -1564,10 +1574,12 @@ fn contact_sections<T: 'static>(
         )
         .into_any_element(),
     );
+    let dock_title =
+        crate::chat_list::display_title(props.chat, props.own_profile_name, props.locale);
     let block_label = i18n::tf(
         if props.blocked { "profile.unblock_named" } else { "profile.block_named" },
         props.locale,
-        &[("name", &props.chat.name)],
+        &[("name", &dock_title)],
     );
     sections.push(
         row(
@@ -1584,7 +1596,7 @@ fn contact_sections<T: 'static>(
             RowSpec::danger(
                 "info-report",
                 Icon::BackHand,
-                i18n::tf("profile.report_named", props.locale, &[("name", &props.chat.name)]),
+                i18n::tf("profile.report_named", props.locale, &[("name", &dock_title)]),
                 InfoAction::Report,
             ),
             cx,

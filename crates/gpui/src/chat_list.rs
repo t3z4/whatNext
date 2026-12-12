@@ -908,7 +908,7 @@ impl RowData {
         let draft = model.draft(chat.id);
         Self {
             id: chat.id,
-            name: row_title(chat, &model.settings.profile_name, locale),
+            name: display_title(chat, &model.settings.profile_name, locale),
             group: chat.is_group(),
             channel: chat.is_channel(),
             meta_ai: chat.meta_ai,
@@ -971,10 +971,14 @@ impl RowData {
     }
 }
 
-/// The title a row paints: the stored name for every
-/// chat but the self chat, whose title is the own name
-/// plus the localized "(You)" suffix, the egui
-/// `self_chat_title` over `display_chat_title`. The
+/// The title every surface paints for a chat: the
+/// stored name for every chat but the self chat, whose
+/// title is the own name plus the localized "(You)"
+/// suffix, the egui `self_chat_title` over
+/// `display_chat_title`, shared by the chat list row,
+/// the conversation header and the info dock so the
+/// self chat never drops its suffix between surfaces.
+/// The
 /// base is the known own profile name when one stands,
 /// else the chat's stored title (the own number before
 /// a profile read-back names it); the settings default
@@ -982,7 +986,7 @@ impl RowData {
 /// never stands as the base over a real stored title
 /// and the row never reads "You (You)". The stored
 /// chat is never renamed by this display rule.
-fn row_title(chat: &Chat, profile_name: &str, locale: Locale) -> String {
+pub(crate) fn display_title(chat: &Chat, profile_name: &str, locale: Locale) -> String {
     if !chat.own {
         return chat.name.clone();
     }

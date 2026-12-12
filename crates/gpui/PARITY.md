@@ -13960,3 +13960,75 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 45 conversation lane (branch
+  `feat/gpui-conv45`, base `9147cbf`), the two
+  candidates batches 43 and 44 left standing, both
+  settled whole. The blocked strip and safety card
+  pills were pointer-only: no focus stop registered
+  for the Unblock, Block or Continue pill, so a
+  keyboard user could read the strip and card but
+  never answer them. The three pills now carry the
+  selection-bar focus pattern whole: stable stop ids
+  the elements stamp, registry entries only while
+  the strip or card paints over the open chat (and
+  only while the conversation pane itself paints),
+  tabbing after the stream stop and any selection
+  picks and before the composer, the focus ring on
+  the pill under the ring, and Enter or Space
+  answering through the same guarded dispatch the
+  pointer makes, so a stale ring after a chat switch
+  still answers nothing and a pill never fires
+  behind an overlay or out of a text field. The self
+  chat title the chat list lane landed in batch 44
+  stopped at the row: the conversation header and
+  the info dock painted the stored title alone, so
+  the "(You)" suffix dropped the moment the self
+  chat opened. The row title rule is now the one
+  shared `display_title`, the egui
+  `display_chat_title` over `self_chat_title`, and
+  the header identity (paint and accessible name),
+  the dock identity block in both the standing and
+  virtualized roots, and the dock block and report
+  row names all read it with the own profile name
+  the shell hands both surfaces; the stored chat is
+  never renamed and the placeholder default still
+  never doubles. The dock identity avatar also takes
+  the shared `AvatarKind::for_chat` dispatch the row
+  and header already read (Meta AI, group, channel,
+  own, person) instead of its group-or-person pair,
+  so a self, channel or bot dock wears its own form.
+  Two new tests lock the pill stop mapping and the
+  registry walk (painted order before the composer,
+  no stop without the strip or card, no stop while
+  the pane does not paint); the shared title rule
+  stays locked by the batch 44 row test it moved
+  from. The i18n pins move to 3037 checked and 7326
+  dotted for the three pill registry label sites, no
+  catalog row added. Gate on the lane box
+  (folk-conv45, improved-raven-56021, rust large
+  aarch64, https clone reset to `9147cbf` plus the
+  lane patch with sha256
+  51ff0e12b8d9d09f20bea401d9fe3a32a557d7a66622d3e1928564e7754a5a3f
+  identical local and box before this entry, system
+  link libraries, cmake, libdbus and libudev
+  installed on the box, paused after; the first runs
+  caught fmt wraps and the missing fontconfig
+  libraries, the final tree re-gated whole on the
+  same box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 993 gpui-app tests
+  passed in the default configuration (991 before,
+  2 new) and 1038 with `headless-shots` (1036
+  before, 2 new; 0 failed in both, 1 ignored capture
+  with the feature, 2 ignored doc tests in both).
+  No capture run: no standing shot opens a blocked
+  chat, the safety card or the self chat. Still
+  UNVERIFIED: the pills and the self title painted
+  live in a real window over a real account, a live
+  keyboard Unblock, Block or Continue against a real
+  blocked or unknown-business chat, the self title
+  before the own-profile read-back lands (the egui
+  name-match fallback still has no honest GPUI
+  input), native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows
+  and macOS.

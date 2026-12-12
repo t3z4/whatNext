@@ -552,7 +552,11 @@ fn is_tray_stop(stop: &str) -> bool {
 /// conversation strands a ring on any of them alike,
 /// not only on a tray stop.
 fn is_conversation_stop(stop: &str) -> bool {
-    is_tray_stop(stop) || stop == "composer" || stop == "conversation" || stop == "shell-back"
+    is_tray_stop(stop)
+        || stop == "composer"
+        || stop == "conversation"
+        || stop == "shell-back"
+        || conversation::pill_control_action(stop).is_some()
 }
 
 /// The caption edit after Tab lands on `landing`: only
@@ -24685,6 +24689,41 @@ impl Shell {
             }
         }
 
+        // The blocked strip and safety card pills answer
+        // Enter and Space on their focus stops, the
+        // keyboard door to the same picks the pointer
+        // makes. The gate mirrors the selection bar: no
+        // overlay stands over the pane, the pane itself
+        // paints, and no text field is being typed in,
+        // so a pill never fires behind a picker, menu or
+        // dialog, nor off the single-pane panel page.
+        // The dispatch guards each action to the chat
+        // the strip or card still stands over.
+        if top_layer.is_none()
+            && conversation_painted(
+                self.destination,
+                self.platform.mode,
+                self.mobile_page,
+                self.open_chat.is_some(),
+                self.platform.drawer_open,
+            )
+            && !self.chat_list_overlay().blocks_controls()
+            && self.text_target == TextTarget::None
+            && matches!(key, "enter" | "space")
+            && !event.keystroke.modifiers.shift
+            && !event.keystroke.modifiers.control
+            && !event.keystroke.modifiers.alt
+            && !event.keystroke.modifiers.platform
+        {
+            if let Some(action) =
+                self.focus_stop.as_deref().and_then(conversation::pill_control_action)
+            {
+                self.on_conversation_action(action, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
+
         // The chat list keyboard walk: arrows, Home, End
         // and Page keys move the focused row, Enter opens
         // or toggles it, and the Menu key or Shift+F10
@@ -27034,6 +27073,7 @@ impl Shell {
             .as_ref()
             .filter(|selection| Some(selection.chat_id) == self.open_chat);
         pane.focused_stop = self.focus_stop.as_deref();
+        pane.own_profile_name = &self.model().settings.profile_name;
         pane.locate_highlight = self.locate_paint();
         pane.show_back = self.platform.mode.is_single_pane();
         pane.chat_doodle = self.settings_state.chat_doodle;
@@ -27105,6 +27145,7 @@ impl Shell {
                             theme,
                             self.locale,
                             (self.conversation_pane_width() - theme.spacing.s4 * 2.0).max(0.0),
+                            self.focus_stop.as_deref(),
                             cx,
                             Self::on_conversation_action,
                         )),
@@ -27391,6 +27432,7 @@ impl Shell {
             (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
         let mut props = InfoDockProps::new(theme, chat);
         props.locale = self.locale;
+        props.own_profile_name = &self.model().settings.profile_name;
         props.business =
             business_profile.as_ref().map(|profile| crate::info_dock::BusinessSection {
                 profile,
@@ -29466,6 +29508,14 @@ impl Shell {
             fold_message_focus_entries(
                 entries,
                 selection_controls.as_ref(),
+                ConversationPillControls {
+                    blocked: self
+                        .open_chat
+                        .and_then(|id| self.model().chat(id))
+                        .is_some_and(conversation::blocked_strip_stands),
+                    safety: self.safety_card_chat().is_some()
+                        && self.safety_card_chat() == self.open_chat,
+                },
                 self.message_info.is_some(),
                 self.locale,
             )
@@ -31298,6 +31348,16 @@ fn message_selection_focus_entries(
     entries
 }
 
+/// What the blocked strip and safety card paint for
+/// the focus registry: each pill stands only while
+/// its strip or card stands over the open chat, the
+/// painted gates the shell already answers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ConversationPillControls {
+    blocked: bool,
+    safety: bool,
+}
+
 /// Fold the Select messages and Message info stops
 /// into one frame's registry entries. The selection
 /// stops replace the generic conversation stop while
@@ -31310,13 +31370,51 @@ fn message_selection_focus_entries(
 fn fold_message_focus_entries(
     mut entries: Vec<FocusEntry>,
     selection: Option<&MessageSelectionControls>,
+    pills: ConversationPillControls,
     message_info_open: bool,
     locale: Locale,
 ) -> Vec<FocusEntry> {
+    // The generic conversation stop in the base entries
+    // is the painted proof for every conversation stop
+    // folded here, selection and pills alike.
+    let conversation_painted = entries.iter().any(|entry| entry.id == "conversation");
     if let Some(controls) = selection {
-        if entries.iter().any(|entry| entry.id == "conversation") {
+        if conversation_painted {
             entries.retain(|entry| entry.id != "conversation");
             entries.extend(message_selection_focus_entries(controls, locale));
+        }
+    }
+    if conversation_painted && (pills.blocked || pills.safety) {
+        // The pills tab after the stream stop (and after
+        // the selection picks while that mode stands,
+        // whose orders run past the bar) and before the
+        // composer group, the safety card's painted seat
+        // over the composer; the blocked strip's pill
+        // rides the same walk instead of staying
+        // pointer-only under the header.
+        let mut order = selection.map_or(1, |controls| 4 + controls.picks.len() as i32);
+        if pills.blocked {
+            entries.push(FocusEntry::new(
+                conversation::FOCUS_BLOCKED_UNBLOCK,
+                i18n::t("common.unblock", locale),
+                FocusGroup::Conversation,
+                order,
+            ));
+            order += 1;
+        }
+        if pills.safety {
+            entries.push(FocusEntry::new(
+                conversation::FOCUS_SAFETY_BLOCK,
+                i18n::t("conversation.safety_block", locale),
+                FocusGroup::Conversation,
+                order,
+            ));
+            entries.push(FocusEntry::new(
+                conversation::FOCUS_SAFETY_KEEP,
+                i18n::t("conversation.safety_keep", locale),
+                FocusGroup::Conversation,
+                order + 1,
+            ));
         }
     }
     if message_info_open {
@@ -41447,7 +41545,13 @@ mod tests {
                 (MessageId(9), "Select messages: second".to_owned()),
             ],
         };
-        let entries = fold_message_focus_entries(base.clone(), Some(&controls), false, Locale::En);
+        let entries = fold_message_focus_entries(
+            base.clone(),
+            Some(&controls),
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
         let mut registry = FocusRegistry::new();
         for entry in &entries {
             registry.register(entry.clone()).expect("valid focus entry");
@@ -41475,7 +41579,13 @@ mod tests {
         // disabled, so only the close and the picks tab.
         let empty =
             MessageSelectionControls { count: 0, delete_armed: false, picks: controls.picks };
-        let entries = fold_message_focus_entries(base, Some(&empty), false, Locale::En);
+        let entries = fold_message_focus_entries(
+            base,
+            Some(&empty),
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
         assert!(entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_CLOSE));
         assert!(!entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_COPY));
         assert!(!entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_DELETE));
@@ -41550,6 +41660,61 @@ mod tests {
     }
 
     #[test]
+    fn blocked_and_safety_pills_tab_before_the_composer() {
+        let base = focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+        );
+        let pills = ConversationPillControls { blocked: true, safety: true };
+        let entries = fold_message_focus_entries(base.clone(), None, pills, false, Locale::En);
+        let mut registry = FocusRegistry::new();
+        for entry in &entries {
+            registry.register(entry.clone()).expect("valid focus entry");
+        }
+        let ordered = registry.ordered_ids();
+        let at = |id: &str| ordered.iter().position(|held| *held == id).unwrap();
+        // Stream, then the strip pill, then the card
+        // pills in painted order, then the composer:
+        // every pill is keyboard reachable, none stands
+        // pointer-only.
+        assert!(at("conversation") < at(conversation::FOCUS_BLOCKED_UNBLOCK));
+        assert!(at(conversation::FOCUS_BLOCKED_UNBLOCK) < at(conversation::FOCUS_SAFETY_BLOCK));
+        assert!(at(conversation::FOCUS_SAFETY_BLOCK) < at(conversation::FOCUS_SAFETY_KEEP));
+        assert!(at(conversation::FOCUS_SAFETY_KEEP) < at("composer"));
+        // No strip or card, no pill stop.
+        let plain = fold_message_focus_entries(
+            base.clone(),
+            None,
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
+        assert!(!plain.iter().any(|entry| conversation::pill_control_action(&entry.id).is_some()));
+        // A pane that does not paint registers no pill
+        // stop either, however the flags stand.
+        let unpainted = fold_message_focus_entries(
+            vec![FocusEntry::new("chat-list", "Chats", FocusGroup::ChatList, 0)],
+            None,
+            pills,
+            false,
+            Locale::En,
+        );
+        assert!(!unpainted
+            .iter()
+            .any(|entry| conversation::pill_control_action(&entry.id).is_some()));
+    }
+
+    #[test]
     fn message_info_traps_tab_on_its_close_stop() {
         let base = focus_entries(
             Destination::Chats,
@@ -41565,7 +41730,13 @@ mod tests {
             false,
             None,
         );
-        let entries = fold_message_focus_entries(base, None, true, Locale::En);
+        let entries = fold_message_focus_entries(
+            base,
+            None,
+            ConversationPillControls::default(),
+            true,
+            Locale::En,
+        );
         let mut registry = FocusRegistry::new();
         for entry in entries {
             registry.register(entry).expect("valid focus entry");
