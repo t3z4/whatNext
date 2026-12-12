@@ -13471,3 +13471,58 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, live QR pairing, a live channel block
   or post deletion against a real account, Windows
   and macOS.
+- Batch 43 shell lane (branch `feat/gpui-shell43` over
+  batch 42 `d0f15b3`), auditing the settings shell and
+  navigation against the egui panel. Privacy, Chats and
+  Notifications stood at parity; the Keyboard shortcuts
+  destination did not. The root row drilled into a
+  shortcuts page the egui panel does not carry, where
+  the egui row opens the modal dialog directly, and the
+  dialog the kebab opened painted one column of single
+  chord chips under an X close at 560 pt, with no Calls
+  heading and labels from a shell table that named
+  several chords differently from the egui table. The
+  row now opens the dialog itself, the page and its
+  duplicate shortcut table retire, and the dialog
+  slices to the egui anatomy whole in the settings
+  module: the card capped at 880 by 640 inside the
+  window margins, label and key-cap rows in two
+  columns at a 720 pt body and one below it, dealt
+  row-major, the Calls rows under their own heading,
+  one chip per chord part stacking under long labels,
+  and one green OK pill at the bottom right as the
+  dialog's one focus stop. The rows render from the
+  platform registry the bindings answer, with the egui
+  label keys, so the dialog cannot promise a chord the
+  app does not honor; the shell label table retires
+  with the page table. The standing shot paints the
+  dialog at the desktop framing instead of the retired
+  page at panel width. The root anatomy and dialog
+  geometry tests lock the row actions, the card cap,
+  the column rule and the chip stacking, and the i18n
+  pins move to 3026 checked and 7315 dotted for the
+  53 duplicate and page key sites retiring over the
+  dialog title, Calls and OK sites. Gate on the lane
+  box (folk-shell43, faithful-oyster-92054, rust large
+  aarch64, https clone reset to `d0f15b3` plus the lane
+  patch with sha256
+  d227e4e3f457c17009ef5d532f82e2b6ffa4d7e8b576938182b5d01f36ca514b
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first capture run caught the
+  standing shot list still naming the retired page
+  slug, fixed in the patch above and the capture
+  re-run on the same box): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 981 gpui-app
+  tests passed in the default configuration and 1022
+  with `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). The capture run painted 314 shots, every
+  report line at `missing_tiles=0`, the shortcuts
+  dialog in both schemes and both locales among them.
+  Still
+  UNVERIFIED: native-reference pixel pairs, GPU
+  window paint and frame time, the dialog under a
+  real window resize, live QR pairing, Windows and
+  macOS.
