@@ -6863,14 +6863,24 @@ impl Shell {
     /// wash over its bubble, the landing every jump
     /// surface uses (search, starred, gallery, quote
     /// and pinned reveals), the egui `locate_message`
-    /// whole. A target the rows do not hold clears
-    /// any standing wash and travels nowhere, the
-    /// one-shot egui clear. Returns whether the
-    /// landing stood.
+    /// whole. A target outside the loaded rows pages
+    /// the chat's whole archive in first, the egui
+    /// stream rule, so an old search hit, starred row
+    /// or quote original still lands; a target the
+    /// archive does not hold either clears any
+    /// standing wash and travels nowhere over the
+    /// extended rows, the one-shot egui clear.
+    /// Returns whether the landing stood.
     fn locate_message(&mut self, message_id: MessageId) -> bool {
         let Some(chat_id) = self.open_chat else {
             return false;
         };
+        if !self.rows.iter().any(|row| row.contains_message(message_id))
+            && self.backend.page_chat_fully(chat_id)
+        {
+            self.refresh_view();
+            self.refresh_rows(RowsRefresh::Reset);
+        }
         let Some(row) = self.rows.iter().position(|row| row.contains_message(message_id)) else {
             self.locate_highlight = None;
             self.locate_timer = None;

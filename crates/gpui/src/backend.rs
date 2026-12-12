@@ -2043,6 +2043,21 @@ pub trait BackendPort {
     /// Messages of one chat, oldest first.
     fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>>;
 
+    /// Pages one chat's whole archived history into the
+    /// cache, the egui `page_chat_fully`: a jump target
+    /// outside the loaded rows (a global search hit, an
+    /// old starred row, a quote original) lands only
+    /// once the archive stands behind the rows, and a
+    /// target the archive does not hold either leaves
+    /// the conversation extended and the jump a no-op.
+    /// Returns whether any row was filed, so the caller
+    /// rebuilds its snapshot only when the rows moved.
+    /// The demo holds its whole history already and
+    /// files nothing.
+    fn page_chat_fully(&mut self, _chat_id: ChatId) -> bool {
+        false
+    }
+
     /// The receipt history behind one message's Message
     /// info panel, oldest first: the live adapter files
     /// every wire receipt into its bounded log (the egui

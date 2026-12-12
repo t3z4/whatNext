@@ -12327,3 +12327,53 @@ report at `missing_tiles=0` in both. A fourth fix
   only; native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows and
   macOS.
+- Batch 40 chat list lane (branch
+  `feat/gpui-chatlist40` over batch 39 `8d49932`),
+  the archive paging behind a jump target outside
+  the loaded rows, audited against the egui stream.
+  Every landing only searched the rows standing: a
+  global search hit, an old starred row or a quote
+  original older than the session cache cleared the
+  wash and travelled nowhere, where the egui stream
+  pages the chat's whole archive in first and lands.
+  The archive reads gain the history page
+  (`messages_before` behind the same injected
+  closure seam), and a locate whose row is missing
+  pages the chat fully before it reveals: 200 rows
+  a page strictly before the oldest cached
+  (timestamp, id) boundary, pages filed oldest
+  first so the same-minute order stands, a short
+  page latching the chat paged to its start so a
+  target the archive does not hold costs one
+  latched check over the extended rows, and a
+  failed page filing what earlier pages read,
+  recording its reason and retrying on the next
+  jump. Paged rows file with the archive seed
+  whole: flags state the deleted, starred, pinned,
+  opened and played standings, poll and event
+  secrets register, and no notification rises and
+  no archived chat unarchives. Two tests lock the
+  two-page filing with its flags, silence and
+  latch, and the failed page retry. Gate once on
+  the lane box (folk-chatlist40,
+  pleasant-muskox-11164, rust large aarch64, https
+  clone reset to `8d49932` plus the lane patch with
+  sha256
+  3a568ee99e9de2c7c44903360f0d14b1f7f939c297b2ac84f47dce7087da4fda
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on
+  the box, paused after): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without `headless-shots`,
+  960 gpui-app tests passed in the default
+  configuration (958 before, 2 new) and 999 with
+  `headless-shots` (997 before, 2 new; 0 failed in
+  both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). No capture run:
+  paging arms no standing shot. Still UNVERIFIED:
+  a paged landing painted live in a real window
+  against a real archive, the same-minute order of
+  a target interned by search before paging, the
+  page cost on a very large chat, native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.

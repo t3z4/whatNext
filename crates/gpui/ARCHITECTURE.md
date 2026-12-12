@@ -19,7 +19,7 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   events into a snapshot cache, interns wire identities to port
   ids, translates mutations into wire commands, and takes
   the archive reads (global search, jump to date, starred
-  rows) as injected closures (a real store behind the
+  rows, the history page) as injected closures (a real store behind the
   `archive` feature; without them the reads cover the
   session cache and the shell labels that scope, and a
   failed archive read paints a failed state, never no

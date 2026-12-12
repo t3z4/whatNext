@@ -128,9 +128,10 @@
 //! its backend channel at. Mutations poll first too, so a command
 //! never acts on a cache the wire has already moved past.
 //!
-//! Global search, jump to date, and the starred list are the
-//! reads the event cache cannot answer honestly, because they
-//! must cover the whole archive, not just this session's
+//! Global search, jump to date, the starred list, and the
+//! history page a jump outside the loaded rows pages in are
+//! the reads the event cache cannot answer honestly, because
+//! they must cover the whole archive, not just this session's
 //! upserts. They run through injected closures shaped exactly
 //! like the store's reads; with the `archive` feature,
 //! [`store_archive`] builds them from a real `store::Store`.
@@ -180,12 +181,31 @@ pub type ArchiveDaySearch =
 pub type ArchiveStarred =
     Arc<dyn Fn() -> Result<Vec<(backend::LiveMessage, i64)>, String> + Send + Sync>;
 
-/// The three archive reads together, as one host attach.
+/// One page of a chat's archived history as the adapter
+/// consumes it: chat JID plus the (timestamp, id)
+/// boundary strictly before which rows stand, and the
+/// page limit in, the page oldest first out with each
+/// row's archive flags, mirroring
+/// `Store::messages_before`.
+pub type ArchivePage = Arc<
+    dyn Fn(&str, i64, &str, usize) -> Result<Vec<(backend::LiveMessage, i64)>, String>
+        + Send
+        + Sync,
+>;
+
+/// How many older messages one archive page loads, the
+/// egui `MIRROR_PAGE`: a bounded store read plus a
+/// bounded filing, repeated until a short page latches
+/// the chat paged to its start.
+const ARCHIVE_PAGE: usize = 200;
+
+/// The archive reads together, as one host attach.
 #[derive(Clone)]
 pub struct ArchiveAccess {
     pub search: ArchiveSearch,
     pub day: ArchiveDaySearch,
     pub starred: ArchiveStarred,
+    pub page: ArchivePage,
 }
 
 /// The account sets as the encrypted archive holds
@@ -416,14 +436,17 @@ fn archive_hit(hit: store::SearchHit) -> ArchiveHit {
     }
 }
 
-/// Binds all three archive reads to one real
-/// [`store::Store`]: global search, jump to date, and the
-/// starred rows, sharing the one mutex the host opened.
+/// Binds the archive reads to one real
+/// [`store::Store`]: global search, jump to date, the
+/// starred rows, and the history page a jump outside
+/// the loaded rows pages in, sharing the one mutex the
+/// host opened.
 #[cfg(feature = "archive")]
 #[must_use]
 pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAccess {
     let day_store = store.clone();
     let starred_store = store.clone();
+    let page_store = store.clone();
     ArchiveAccess {
         search: store_search(store),
         day: Arc::new(move |start, end, limit| {
@@ -439,6 +462,13 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .starred_messages()
+                .map_err(|error| error.to_string())
+        }),
+        page: Arc::new(move |chat_jid, before_ts, before_id, limit| {
+            page_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .messages_before(chat_jid, before_ts, before_id, limit)
                 .map_err(|error| error.to_string())
         }),
     }
@@ -2122,6 +2152,14 @@ pub struct LiveBackend {
     day_search: Option<ArchiveDaySearch>,
     /// Starred-rows archive read, attached with `search`.
     starred_search: Option<ArchiveStarred>,
+    /// History-page archive read, attached with `search`:
+    /// the page a jump outside the loaded rows files in.
+    page_search: Option<ArchivePage>,
+    /// Chats whose archive a page read already exhausted,
+    /// by JID: the egui `paged_to_start` latch, so a jump
+    /// target the archive does not hold costs one latched
+    /// check, never a re-read of the whole history.
+    archive_paged_to_start: HashSet<String>,
     /// Why the last archive read failed, behind a mutex
     /// because the port reads take `&self`. Cleared by the
     /// next successful archive read.
@@ -2279,6 +2317,8 @@ impl LiveBackend {
             search: None,
             day_search: None,
             starred_search: None,
+            page_search: None,
+            archive_paged_to_start: HashSet::new(),
             search_failure: Mutex::new(None),
             archive_star_targets: Mutex::new(HashMap::new()),
             archive_unstarred: Mutex::new(HashSet::new()),
@@ -2313,14 +2353,16 @@ impl LiveBackend {
         self
     }
 
-    /// Attaches all three archive reads (see
-    /// [`store_archive`]): global search, jump to date, and
-    /// the starred rows stand on the archive whole.
+    /// Attaches the archive reads (see
+    /// [`store_archive`]): global search, jump to date,
+    /// the starred rows, and the history page stand on
+    /// the archive whole.
     #[must_use]
     pub fn with_archive(mut self, access: ArchiveAccess) -> Self {
         self.search = Some(access.search);
         self.day_search = Some(access.day);
         self.starred_search = Some(access.starred);
+        self.page_search = Some(access.page);
         self
     }
 
@@ -6833,6 +6875,17 @@ impl LiveBackend {
     }
 
     fn upsert_message(&mut self, live: LiveMessage) {
+        self.upsert_message_inner(live, None);
+    }
+
+    /// One message onto the cache. `archive_flags` stands
+    /// for a row paged in from the archive: its flags
+    /// state the deleted, starred, pinned, opened and
+    /// played standings the wire payload does not carry,
+    /// and the filing raises no notification and never
+    /// unarchives the chat, the egui archive seed whole.
+    /// A wire upsert states none of that.
+    fn upsert_message_inner(&mut self, live: LiveMessage, archive_flags: Option<i64>) {
         if live.chat_jid == STATUS_BROADCAST_JID {
             return;
         }
@@ -6982,12 +7035,14 @@ impl LiveBackend {
         // The played record is this client's own: a
         // re-upsert never unplays a note it already
         // heard.
-        let voice_played = self.messages.get(&key).is_some_and(|message| message.voice_played);
+        let voice_played = self.messages.get(&key).is_some_and(|message| message.voice_played)
+            || archive_flags.is_some_and(|flags| flags & 128 != 0);
         // The opened receipt is a session fact the wire
         // upsert does not carry: a re-upsert never unopens
         // a view-once message its receipt already spent.
         let view_once_opened = live.view_once
-            && self.messages.get(&key).is_some_and(|message| message.view_once_opened);
+            && (self.messages.get(&key).is_some_and(|message| message.view_once_opened)
+                || archive_flags.is_some_and(|flags| flags & 32 != 0));
         let video_secs = match &live.kind {
             LiveMessageKind::Media { media: MediaKind::Video, seconds, .. } => *seconds,
             _ => 0,
@@ -7162,14 +7217,15 @@ impl LiveBackend {
             document_page_count: live.document_page_count,
             sent_at: minutes(live.timestamp),
             status: delivery_status(live.delivery, live.from_me),
-            starred: live.starred,
-            pinned: live.pinned,
+            starred: live.starred || archive_flags.is_some_and(|flags| flags & 8 != 0),
+            pinned: live.pinned || archive_flags.is_some_and(|flags| flags & 16 != 0),
             forwarded: live.forwarded,
             forwarding_score: live.forwarding_score,
             // The wire upsert carries no deleted flag; a
             // tombstone this session already stands never
             // un-deletes on a re-upsert.
-            deleted: self.messages.get(&key).is_some_and(|message| message.deleted),
+            deleted: self.messages.get(&key).is_some_and(|message| message.deleted)
+                || archive_flags.is_some_and(|flags| flags & 4 != 0),
             reply_to,
             quoted_sender: live.quoted_sender.clone(),
             // A loaded original that stands deleted or
@@ -7316,7 +7372,7 @@ impl LiveBackend {
             live.kind,
             LiveMessageKind::Notice(kind) if kind != LiveNoticeKind::OneTimeCode
         );
-        if is_new && !live.from_me && !stub_notice {
+        if archive_flags.is_none() && is_new && !live.from_me && !stub_notice {
             // The notification history gate, decided here
             // where the wire stamp and the connect stamp
             // both stand in seconds: catch-up never pops up.
@@ -7345,7 +7401,8 @@ impl LiveBackend {
         // is the seam it drives. Own messages never
         // unarchive here: sending already settles the
         // row through the send path.
-        if !live.from_me
+        if archive_flags.is_none()
+            && !live.from_me
             && !self.settings.keep_chats_archived
             && self.chats.get(&live.chat_jid).is_some_and(|entry| entry.chat.archived)
         {
@@ -9916,6 +9973,83 @@ impl BackendPort for LiveBackend {
             self.messages.values().filter(|message| message.chat_id == chat_id).cloned().collect();
         messages.sort_by_key(|message| (message.sent_at, message.id));
         Ok(messages)
+    }
+
+    fn page_chat_fully(&mut self, chat_id: ChatId) -> bool {
+        let Ok(jid) = self.chat_jid(chat_id) else {
+            return false;
+        };
+        let Some(page_read) = self.page_search.clone() else {
+            return false;
+        };
+        if self.archive_paged_to_start.contains(&jid) {
+            return false;
+        }
+        // The boundary the first page stands strictly
+        // before: the oldest row the cache holds, by the
+        // (timestamp, id) pair the archive orders by. A
+        // chat with nothing cached pages from its newest
+        // slice, bounded by a timestamp no real row
+        // reaches, the egui boundary whole.
+        let (mut before_ts, mut before_id) = self
+            .messages
+            .iter()
+            .filter(|((chat_jid, _), _)| chat_jid == &jid)
+            .map(|((_, wire_id), message)| {
+                let ts = self
+                    .message_meta
+                    .get(&(jid.clone(), wire_id.clone()))
+                    .map_or_else(|| message.sent_at.saturating_mul(60), |meta| meta.timestamp);
+                (ts, wire_id.clone())
+            })
+            .min()
+            .unwrap_or((i64::MAX, String::new()));
+        // Pages collect newest first and file oldest
+        // first once the read settles: filing a newer
+        // page before an older one would intern its
+        // rows first and scramble the same-minute order
+        // the snapshot sorts by. A failed page still
+        // files the pages already read, the egui
+        // extended conversation, and latches nothing,
+        // so the next jump retries the page that failed.
+        let mut pages: Vec<Vec<(LiveMessage, i64)>> = Vec::new();
+        while let Some(page) =
+            self.archive_read(page_read(&jid, before_ts, &before_id, ARCHIVE_PAGE))
+        {
+            let page_len = page.len();
+            if page_len < ARCHIVE_PAGE {
+                self.archive_paged_to_start.insert(jid.clone());
+            }
+            // The next boundary is this page's oldest
+            // row: strictly before it the next page
+            // stands, so a same-timestamp row straddling
+            // the boundary is neither repeated nor
+            // skipped.
+            let oldest = page.first().map(|(live, _)| (live.timestamp, live.id.clone()));
+            pages.push(page);
+            match oldest {
+                Some((ts, id))
+                    if page_len == ARCHIVE_PAGE && (ts, &id) != (before_ts, &before_id) =>
+                {
+                    before_ts = ts;
+                    before_id = id;
+                }
+                _ => break,
+            }
+        }
+        let mut filed = false;
+        for page in pages.into_iter().rev() {
+            for (live, flags) in page {
+                if live.chat_jid != jid
+                    || self.messages.contains_key(&(jid.clone(), live.id.clone()))
+                {
+                    continue;
+                }
+                self.upsert_message_inner(live, Some(flags));
+                filed = true;
+            }
+        }
+        filed
     }
 
     fn message_receipts(&self, id: MessageId) -> Vec<MessageReceipt> {
@@ -20469,6 +20603,7 @@ mod tests {
                     8,
                 )])
             }),
+            page: Arc::new(|_chat_jid, _before_ts, _before_id, _limit| Ok(Vec::new())),
         };
         let mut live = live.with_archive(access);
         let starred = live.starred_messages();
@@ -20490,6 +20625,111 @@ mod tests {
                 if message_id == "star1"
         ));
         assert!(live.starred_messages().is_empty());
+    }
+
+    #[test]
+    fn a_jump_pages_the_whole_archive_in_without_notifying() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // The chat stands archived with keep-archived
+        // off: an archive filing must never unarchive
+        // it the way a live incoming message would.
+        live.settings.keep_chats_archived = false;
+        live.chats.get_mut(DM).unwrap().chat.archived = true;
+        // 201 archived rows older than the cached one:
+        // two pages at the egui page size, the oldest
+        // row starred and pinned in its flags alone.
+        let rows: Vec<(LiveMessage, i64)> = (0..=200)
+            .map(|i| {
+                let flags = if i == 0 {
+                    8 | 16
+                } else if i == 1 {
+                    4
+                } else {
+                    0
+                };
+                (
+                    LiveMessage::text(
+                        format!("old{i}"),
+                        DM,
+                        Some("Sarah Miller".to_owned()),
+                        format!("archived {i}"),
+                        1_700_000_000 + i,
+                        false,
+                    ),
+                    flags,
+                )
+            })
+            .collect();
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let page_calls = calls.clone();
+        let access = ArchiveAccess {
+            search: Arc::new(|_query, _limit| Ok(Vec::new())),
+            day: Arc::new(|_start, _end, _limit| Ok(Vec::new())),
+            starred: Arc::new(|| Ok(Vec::new())),
+            page: Arc::new(move |chat_jid, before_ts, before_id, limit| {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(limit, ARCHIVE_PAGE);
+                page_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut page: Vec<(LiveMessage, i64)> = rows
+                    .iter()
+                    .filter(|(live, _)| (live.timestamp, live.id.as_str()) < (before_ts, before_id))
+                    .cloned()
+                    .collect();
+                if page.len() > limit {
+                    page.drain(..page.len() - limit);
+                }
+                Ok(page)
+            }),
+        };
+        let mut live = live.with_archive(access);
+        assert!(live.page_chat_fully(chat_id), "the archive rows file in");
+        let messages = live.messages(chat_id).unwrap();
+        assert_eq!(messages.len(), 202, "the whole archive stands behind the rows");
+        assert_eq!(messages[0].body, "archived 0", "the oldest row pages in too");
+        assert!(messages[0].starred && messages[0].pinned, "the flags state the marks");
+        assert!(messages[1].deleted, "the deleted flag states the tombstone");
+        assert_eq!(messages[201].body, "Sure, I will send the notes");
+        assert!(live.pending.is_empty(), "an archive filing never notifies");
+        assert!(live.chat(chat_id).unwrap().archived, "nor unarchives the chat");
+        // Exhaustion latches: a target the archive does
+        // not hold costs no second read.
+        assert!(!live.page_chat_fully(chat_id));
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_failed_archive_page_retries_on_the_next_jump() {
+        let (live, _cmd_rx, chat_id) = seeded();
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let page_attempts = attempts.clone();
+        let access = ArchiveAccess {
+            search: Arc::new(|_query, _limit| Ok(Vec::new())),
+            day: Arc::new(|_start, _end, _limit| Ok(Vec::new())),
+            starred: Arc::new(|| Ok(Vec::new())),
+            page: Arc::new(move |_chat_jid, _before_ts, _before_id, _limit| {
+                if page_attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    Err("archive is locked".to_owned())
+                } else {
+                    Ok(vec![(
+                        LiveMessage::text(
+                            "old0",
+                            DM,
+                            Some("Sarah Miller".to_owned()),
+                            "archived 0",
+                            1_700_000_000,
+                            false,
+                        ),
+                        0,
+                    )])
+                }
+            }),
+        };
+        let mut live = live.with_archive(access);
+        assert!(!live.page_chat_fully(chat_id), "the failed page files nothing");
+        assert_eq!(live.search_failure().as_deref(), Some("archive is locked"));
+        assert!(live.page_chat_fully(chat_id), "the next jump retries the page");
+        assert_eq!(live.search_failure(), None, "success clears the failure");
+        assert_eq!(live.messages(chat_id).unwrap().len(), 2);
     }
 
     #[test]
