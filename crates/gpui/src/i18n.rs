@@ -4949,8 +4949,12 @@ mod tests {
         // history rows and their pages as statically
         // named lookups, the theme page keeps its radios
         // alone, and the wallpaper row lands under
-        // custom theme.
-        assert_eq!(checked, 3049, "statically named lookup keys scanned");
+        // custom theme. 3064 at batch 41: the bug bundle
+        // lane group header names the area keys the
+        // catalog already carried at its label site, the
+        // enumeration folding the locale key table the
+        // header reads through.
+        assert_eq!(checked, 3064, "statically named lookup keys scanned");
     }
 
     #[test]

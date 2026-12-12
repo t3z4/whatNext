@@ -94,8 +94,8 @@ use gpui::{div, prelude::*, px, Context, Div, FontWeight, Stateful};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::platform::{
-    pair_code_tiles, BugKind, ConnectPhase, ConnectState, IssueFilter, IssueState, PairMode,
-    PasskeyStage, Severity, UpdatePhase, UpdateState,
+    pair_code_tiles, BugArea, BugKind, ConnectPhase, ConnectState, IssueFilter, IssueState,
+    PairMode, PasskeyStage, Severity, UpdatePhase, UpdateState,
 };
 use crate::theme::{Color, Theme};
 use crate::{a11y, primitives};
@@ -1619,8 +1619,10 @@ pub struct BugCenterView<'a> {
     /// Search query as typed; filtering is the caller's, the
     /// visible indices below already reflect it.
     pub query: &'a str,
-    /// Indices into the log to paint, newest first, already
-    /// filtered by state and query.
+    /// Indices into the log to paint, the egui visible
+    /// set: groups flattened in first-appearance order,
+    /// newest first inside a group, already filtered by
+    /// state and query.
     pub visible: &'a [usize],
     /// The expanded entry, when its details stand open.
     pub expanded: Option<usize>,
@@ -4147,19 +4149,55 @@ pub fn bug_center<T: 'static>(
             .flex()
             .flex_col()
             .gap(px(theme.spacing.s2));
+        // The egui grouped list: one header naming the
+        // group and its count over each run, groups in
+        // first-appearance order over the visible set
+        // the caller flattened from the same groups, so
+        // a run never splits under two headers.
+        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
         for &index in view.visible {
             if let Some(entry) = view.log.entries().get(index) {
-                list = list.child(bug_entry_row(
-                    theme,
-                    entry,
-                    index,
-                    view.expanded == Some(index),
-                    view.now_unix,
-                    view.locale,
-                    strings,
-                    cx,
-                    on_action,
-                ));
+                let key = entry.group_key();
+                match groups.iter_mut().find(|(standing, _)| *standing == key) {
+                    Some((_, members)) => members.push(index),
+                    None => groups.push((key, vec![index])),
+                }
+            }
+        }
+        for (group, members) in &groups {
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s2))
+                    .child(
+                        div()
+                            .text_color(colors.text_secondary.gpui())
+                            .text_size(px(theme.type_scale.caption))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(bug_group_label(group, view.locale, strings)),
+                    )
+                    .child(
+                        div()
+                            .text_color(colors.text_faint.gpui())
+                            .text_size(px(theme.type_scale.caption))
+                            .child(members.len().to_string()),
+                    ),
+            );
+            for &index in members {
+                if let Some(entry) = view.log.entries().get(index) {
+                    list = list.child(bug_entry_row(
+                        theme,
+                        entry,
+                        index,
+                        view.expanded == Some(index),
+                        view.now_unix,
+                        view.locale,
+                        strings,
+                        cx,
+                        on_action,
+                    ));
+                }
             }
         }
         panel = panel.child(list);
@@ -4302,6 +4340,28 @@ fn severity_chip_colors(theme: Theme, severity: Severity) -> (Color, Color) {
         Severity::Medium => tinted(colors.warning, 0.28),
         Severity::High => tinted(colors.danger, 0.24),
         Severity::Critical => (colors.danger, colors.on_danger),
+    }
+}
+
+/// One bug group header's label, the egui `group_label`:
+/// a derived area group names its localized area, the
+/// crash group its crash word, and a recorded subsystem
+/// stands as itself, scrubbed for display.
+fn bug_group_label(group: &str, locale: Locale, strings: &ConnectStrings) -> String {
+    let area = match group {
+        "export" => Some(BugArea::Export),
+        "messagesend" => Some(BugArea::MessageSend),
+        "media" => Some(BugArea::Media),
+        "calls" => Some(BugArea::Calls),
+        "sync" => Some(BugArea::Sync),
+        "groups" => Some(BugArea::Groups),
+        "app" => Some(BugArea::App),
+        "crash" => return strings.bug_crash.to_owned(),
+        _ => None,
+    };
+    match area {
+        Some(area) => i18n::t(area.locale_key(), locale).to_owned(),
+        None => core::crash::scrub_for_display(group),
     }
 }
 
@@ -5037,6 +5097,66 @@ mod tests {
             bug_meta_line(&crashed.entries()[0], "Today, 09:00", "Today, 09:00", Locale::En, &en),
             "Today, 09:00 \u{b7} App crash"
         );
+    }
+
+    #[test]
+    fn bug_groups_stand_in_first_appearance_order_with_egui_labels() {
+        // PARITY: the egui popup grouped list. Interleaved
+        // areas gather under one header each, groups in
+        // first-appearance order over the newest-first set
+        // and newest first inside a group, so the painted
+        // sequence is the groups flattened, never the flat
+        // interleaving. A recorded subsystem groups under
+        // its own name ahead of the derived areas it
+        // precedes, and the filter and query narrow the
+        // groups with the set.
+        let mut log = BugLog::new();
+        log.log_error("Could not save the pasted image: disk full", Severity::Medium, 10);
+        log.log_error("Something went wrong", Severity::Low, 20);
+        log.log_error("The photo download failed", Severity::Medium, 30);
+        log.log_error_detailed(
+            "Export failed.",
+            Severity::Low,
+            40,
+            core::error_report::ErrorOrigin::new(
+                "bug_center",
+                "export_bundle",
+                "write failed",
+                vec!["denied".to_owned()],
+            ),
+            "denied".to_owned(),
+        );
+        assert_eq!(
+            log.visible_groups(IssueFilter::All, ""),
+            vec![
+                ("bug_center".to_owned(), vec![0]),
+                ("media".to_owned(), vec![1, 3]),
+                ("app".to_owned(), vec![2]),
+            ]
+        );
+        assert_eq!(
+            log.visible_groups(IssueFilter::All, "photo"),
+            vec![("media".to_owned(), vec![1])]
+        );
+        log.set_state(1, IssueState::Fixed, None);
+        assert_eq!(
+            log.visible_groups(IssueFilter::New, ""),
+            vec![
+                ("bug_center".to_owned(), vec![0]),
+                ("app".to_owned(), vec![2]),
+                ("media".to_owned(), vec![3]),
+            ]
+        );
+        // The header labels: a derived area in the shell
+        // locale, the crash group in its crash word, and a
+        // subsystem as itself.
+        let en = ConnectStrings::for_locale(Locale::En);
+        let id = ConnectStrings::for_locale(Locale::Id);
+        assert_eq!(bug_group_label("media", Locale::En, &en), "Media");
+        assert_eq!(bug_group_label("messagesend", Locale::Id, &id), "Mengirim pesan");
+        assert_eq!(bug_group_label("crash", Locale::En, &en), "App crash");
+        assert_eq!(bug_group_label("crash", Locale::Id, &id), "Crash aplikasi");
+        assert_eq!(bug_group_label("bug_center", Locale::En, &en), "bug_center");
     }
 
     #[test]

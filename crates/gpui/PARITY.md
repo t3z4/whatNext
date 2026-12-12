@@ -12577,3 +12577,53 @@ report at `missing_tiles=0` in both. A fourth fix
   proves the seams only; native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Batch 41 bug bundle lane (branch
+  `feat/gpui-bugbundle41` over batch 40 integration
+  `134d914`, the bug center grouped list audited
+  against the egui popup, closing the group header
+  limit batches 37 and 38 left). The center painted
+  one flat newest-first list, so entries of one
+  subsystem or derived area interleaved with the
+  rest and no header named the run a card stood in,
+  where the egui popup groups its visible set by
+  group key. The visible set now stands as the egui
+  one whole: `visible_groups` gathers the filtered,
+  searched entries by group key in first-appearance
+  order with newest first inside a group, the shell
+  flattens those groups for the one sequence the
+  center paints and its bundle actions carry, and
+  the list paints the egui group header over each
+  run, the localized area label for a derived group,
+  the crash word for the crash group and the scrubbed
+  subsystem name for a recorded origin, with the
+  member count beside it. One new test locks the
+  interleaved gathering, the subsystem group ahead
+  of the derived areas, the query and state filter
+  narrowing the groups with the set, and the header
+  labels in both locales. The i18n checked pin moves
+  to 3064 over the header label site, dotted
+  unchanged. Gate on the lane box (folk-bugbundle41,
+  devoted-snake-88697, rust large aarch64, https
+  clone reset to the batch 40 head `134d914` plus
+  the lane patch with sha256
+  89fcde4fd26c3cc28af2f49e22a90286a2a3f80aa7d1a9b4d2250dc553be737e
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first runs caught the group
+  order under the state filter and the checked pin,
+  the final tree re-gated on the same box): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 969 gpui-app tests passed in the
+  default configuration (968 before, 1 new) and 1008
+  with `headless-shots` (1007 before; 0 failed in
+  both, 1 ignored capture with the feature). No
+  capture run: the standing bug center shot paints
+  the empty log, which carries no group header.
+  Still UNVERIFIED: the group headers painted live
+  in a real window over a standing log, the debug
+  inspector, state dump, diagnostic bundle zip and
+  dev protocol (debug and test builds only in egui,
+  no GPUI surface yet), native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
