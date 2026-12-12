@@ -2606,6 +2606,20 @@ pub struct Shell {
     /// the egui pending pair. Empty on a plain launch and
     /// after the consume; inert in release builds.
     pending_diagnostics: LaunchDiagnostics,
+    /// `--debug` stood on the launch line, kept past the
+    /// one-shot consume so a dev-protocol state answer
+    /// names the mode it runs in.
+    debug_mode: bool,
+    /// `--dev-protocol` stood on the launch line: the
+    /// file channel polls while the window lives, debug
+    /// and test builds only, inert in release.
+    dev_protocol: bool,
+    /// The last dev-protocol request id answered, the
+    /// egui dedupe latch.
+    #[cfg_attr(not(any(debug_assertions, test)), allow(dead_code))]
+    last_dev_request: Option<String>,
+    /// The dev-protocol poll cadence while armed.
+    dev_protocol_timer: Option<Task<()>>,
     /// The render snapshot, rebuilt from the port whenever
     /// drained events say the backend moved, with shell-local
     /// state stamped in (see `refresh_view`).
@@ -3372,6 +3386,10 @@ impl Shell {
             mention_roster_dirty: false,
             mode,
             pending_diagnostics: LaunchDiagnostics::default(),
+            debug_mode: false,
+            dev_protocol: false,
+            last_dev_request: None,
+            dev_protocol_timer: None,
             view,
             own_photo,
             filter: ChatFilter::All,
@@ -21290,12 +21308,62 @@ impl Shell {
         cx.notify();
     }
 
-    /// Arms the one-shot launch diagnostics `main` parsed.
-    /// Consumed on the first render pass; a later call
-    /// replaces whatever still stands.
+    /// Arms the launch diagnostics `main` parsed: the
+    /// one-shots wait for the first render pass and the
+    /// dev protocol polls from it; a later call replaces
+    /// whatever still stands.
     pub fn with_launch_diagnostics(mut self, diagnostics: LaunchDiagnostics) -> Self {
+        self.debug_mode = diagnostics.debug;
+        self.dev_protocol = diagnostics.dev_protocol;
         self.pending_diagnostics = diagnostics;
         self
+    }
+
+    /// The counts-only state snapshot the dump and the
+    /// dev protocol answer from, gathered at answer time
+    /// over the facts this shell holds.
+    #[cfg(any(debug_assertions, test))]
+    fn diagnostics_snapshot(&self) -> diagnostics::StateSnapshot {
+        diagnostics::StateSnapshot {
+            screen: match self.destination {
+                Destination::Chats => "chats",
+                Destination::Surface(surface) => surface.name(),
+                Destination::NewChat => "new-chat",
+                Destination::Business => "business",
+                Destination::Connect => "connect",
+            },
+            theme: match self.scheme {
+                Scheme::Dark => "Dark",
+                Scheme::Light => "Light",
+            },
+            single_pane: self.platform.mode.is_single_pane(),
+            portrait: self.platform.mode == LayoutMode::Portrait,
+            conversation_open: self.open_chat.is_some(),
+            live_mode: self.mode == ShellMode::Live,
+            fake_backend: self.mode == ShellMode::Live && !cfg!(feature = "whatsapp"),
+            link_status: match (self.mode, &self.connection) {
+                (ShellMode::Demo, _) => "demo",
+                (_, ConnectionState::Online) => "Online",
+                (_, ConnectionState::Syncing { .. }) => "Syncing",
+                (_, ConnectionState::SyncPaused) => "SyncPaused",
+                (_, ConnectionState::Offline) => "Offline",
+                (_, ConnectionState::Reconnecting) => "Reconnecting",
+                (_, ConnectionState::Lost(_)) => "Lost",
+                (_, ConnectionState::Crashed(_)) => "Crashed",
+                (_, ConnectionState::Banned) => "Banned",
+            },
+            debug_mode: self.debug_mode,
+            dev_protocol: self.dev_protocol,
+            chats: self.view.chats().len(),
+            unread_total: self.view.chats().iter().map(|chat| u64::from(chat.unread_count)).sum(),
+            selected_chat: self.view.selected_chat().map(|chat| u64::from(chat.0)),
+            conversation_messages_loaded: self.rows.len(),
+            notice_present: self.toasts.current().is_some(),
+            trace_entries: core::debug::log_ring()
+                .lock()
+                .map(|ring| ring.filtered(None, "", usize::MAX).len())
+                .unwrap_or(0),
+        }
     }
 
     /// First-frame consumer for the one-shot diagnostic
@@ -21311,51 +21379,10 @@ impl Shell {
         let pending = std::mem::take(&mut self.pending_diagnostics);
         #[cfg(any(debug_assertions, test))]
         {
-            let snapshot = diagnostics::StateSnapshot {
-                screen: match self.destination {
-                    Destination::Chats => "chats",
-                    Destination::Surface(surface) => surface.name(),
-                    Destination::NewChat => "new-chat",
-                    Destination::Business => "business",
-                    Destination::Connect => "connect",
-                },
-                theme: match self.scheme {
-                    Scheme::Dark => "Dark",
-                    Scheme::Light => "Light",
-                },
-                single_pane: self.platform.mode.is_single_pane(),
-                portrait: self.platform.mode == LayoutMode::Portrait,
-                conversation_open: self.open_chat.is_some(),
-                live_mode: self.mode == ShellMode::Live,
-                fake_backend: self.mode == ShellMode::Live && !cfg!(feature = "whatsapp"),
-                link_status: match (self.mode, &self.connection) {
-                    (ShellMode::Demo, _) => "demo",
-                    (_, ConnectionState::Online) => "Online",
-                    (_, ConnectionState::Syncing { .. }) => "Syncing",
-                    (_, ConnectionState::SyncPaused) => "SyncPaused",
-                    (_, ConnectionState::Offline) => "Offline",
-                    (_, ConnectionState::Reconnecting) => "Reconnecting",
-                    (_, ConnectionState::Lost(_)) => "Lost",
-                    (_, ConnectionState::Crashed(_)) => "Crashed",
-                    (_, ConnectionState::Banned) => "Banned",
-                },
-                debug_mode: pending.debug,
-                chats: self.view.chats().len(),
-                unread_total: self
-                    .view
-                    .chats()
-                    .iter()
-                    .map(|chat| u64::from(chat.unread_count))
-                    .sum(),
-                selected_chat: self.view.selected_chat().map(|chat| u64::from(chat.0)),
-                conversation_messages_loaded: self.rows.len(),
-                notice_present: self.toasts.current().is_some(),
-                trace_entries: core::debug::log_ring()
-                    .lock()
-                    .map(|ring| ring.filtered(None, "", usize::MAX).len())
-                    .unwrap_or(0),
-            };
-            let dump = diagnostics::state_dump_json(&snapshot, env!("CARGO_PKG_VERSION"));
+            let dump = diagnostics::state_dump_json(
+                &self.diagnostics_snapshot(),
+                env!("CARGO_PKG_VERSION"),
+            );
             if let Some(path) = &pending.state_dump {
                 if let Err(error) = diagnostics::write_private(path, dump.as_bytes()) {
                     self.toast(ToastKind::Error, format!("State dump failed: {error}"), None, cx);
@@ -21384,6 +21411,320 @@ impl Shell {
         }
         #[cfg(not(any(debug_assertions, test)))]
         let _ = (pending, cx);
+    }
+
+    /// Arms the dev-protocol poll on the first frame the
+    /// flag stands, at the egui 250 ms cadence, so the
+    /// channel answers while the window idles. Debug and
+    /// test builds only; in release the flag is inert and
+    /// no timer ever starts, the egui stub rule.
+    fn ensure_dev_protocol_timer(&mut self, cx: &mut Context<Self>) {
+        if !self.dev_protocol || self.dev_protocol_timer.is_some() {
+            return;
+        }
+        #[cfg(any(debug_assertions, test))]
+        {
+            self.dev_protocol_timer = Some(cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                let keep = this
+                    .update(cx, |shell, cx| {
+                        if shell.poll_dev_protocol(cx) {
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            }));
+        }
+        #[cfg(not(any(debug_assertions, test)))]
+        let _ = cx;
+    }
+
+    /// One poll of the dev-protocol channel in the data
+    /// dir, the egui `poll_dev_protocol`: the request
+    /// file answers through `dev_action` and the response
+    /// lands beside it. Returns whether a response was
+    /// written.
+    #[cfg(any(debug_assertions, test))]
+    fn poll_dev_protocol(&mut self, cx: &mut Context<Self>) -> bool {
+        let dir = backend_data_dir().join("dev-protocol");
+        let mut last = self.last_dev_request.take();
+        let answered = diagnostics::poll_dev_protocol(&dir, &mut last, |action, request| {
+            self.dev_action(action, request, cx)
+        });
+        self.last_dev_request = last;
+        answered
+    }
+
+    /// Mutating dev-protocol actions are a test surface,
+    /// not a remote control for a real account: demo mode
+    /// and the fake backend only, the egui gate. A real
+    /// linked session refuses them by name.
+    #[cfg(any(debug_assertions, test))]
+    fn require_demo_or_fake(&self, action: &str) -> Result<(), String> {
+        let fake = self.mode == ShellMode::Live && !cfg!(feature = "whatsapp");
+        if fake || self.mode == ShellMode::Demo {
+            Ok(())
+        } else {
+            Err(format!(
+                "{action} is refused on a real linked account; use --demo or --fake-backend"
+            ))
+        }
+    }
+
+    /// One dev-protocol action over the standing shell,
+    /// the egui `dev_action` contract over the doors this
+    /// shell paints: state, surfaces, navigate,
+    /// select_chat, search, archive, send_text,
+    /// assert_state and export_bundle answer for real;
+    /// screenshot refuses by name, because the pinned
+    /// GPUI stack documents no live-window capture path
+    /// and a fixture render would not be this window.
+    /// Behind the app lock every action refuses: the
+    /// channel is a local file, and a locked window
+    /// answers nothing through it, counts included.
+    #[cfg(any(debug_assertions, test))]
+    fn dev_action(
+        &mut self,
+        action: &str,
+        request: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> Result<serde_json::Value, String> {
+        if self.app_locked() {
+            return Err("the app is locked; unlock it before driving the dev protocol".to_owned());
+        }
+        match action {
+            "state" => {
+                let dump = diagnostics::state_dump_json(
+                    &self.diagnostics_snapshot(),
+                    env!("CARGO_PKG_VERSION"),
+                );
+                serde_json::from_str(&dump)
+                    .map_err(|error| format!("state dump did not round-trip: {error}"))
+            }
+            "surfaces" => Ok(serde_json::json!({"surfaces": diagnostics::DEV_SURFACES})),
+            "navigate" => {
+                let name = request["screen"]
+                    .as_str()
+                    .ok_or("navigate needs a screen name")?;
+                self.dev_navigate(name, cx)?;
+                Ok(serde_json::json!({"screen": name}))
+            }
+            "select_chat" => {
+                let chat_id = request["chat_id"]
+                    .as_u64()
+                    .ok_or("select_chat needs a chat_id")?;
+                let id = ChatId(u32::try_from(chat_id).map_err(|_| {
+                    format!("no chat with id {chat_id} in the list")
+                })?);
+                if self.view.chat(id).is_none() {
+                    return Err(format!("no chat with id {chat_id} in the list"));
+                }
+                self.activate_chat(id, cx);
+                if self.open_chat != Some(id) {
+                    return Err(format!(
+                        "chat {chat_id} did not open; a gate or the locked folder holds it"
+                    ));
+                }
+                Ok(serde_json::json!({"selected_chat": chat_id}))
+            }
+            "search" => {
+                let query = request["query"].as_str().ok_or("search needs a query")?;
+                if query.is_empty() || query.len() > 256 {
+                    return Err("query must be 1 to 256 bytes".to_owned());
+                }
+                let needle = query.to_lowercase();
+                // Counts only over the loaded snapshot:
+                // matching bodies never leave the app.
+                let matches = self
+                    .view
+                    .chats()
+                    .iter()
+                    .flat_map(|chat| self.view.messages_for(chat.id))
+                    .filter(|message| message.body.to_lowercase().contains(&needle))
+                    .count();
+                Ok(serde_json::json!({"matches": matches}))
+            }
+            "archive" => {
+                self.require_demo_or_fake("archive")?;
+                let chat_id = request["chat_id"]
+                    .as_u64()
+                    .ok_or("archive needs a chat_id")?;
+                let archived = request["archived"]
+                    .as_bool()
+                    .ok_or("archive needs an archived bool")?;
+                let id = ChatId(u32::try_from(chat_id).map_err(|_| {
+                    format!("no chat with id {chat_id} in the list")
+                })?);
+                if self.view.chat(id).is_none() {
+                    return Err(format!("no chat with id {chat_id} in the list"));
+                }
+                self.backend
+                    .set_archived(id, archived)
+                    .map_err(|error| error.to_string())?;
+                if archived && self.open_chat == Some(id) {
+                    // Archiving the open chat closes the
+                    // pane, the row menu rule.
+                    self.switch_staged_chat(None, chat_list::FOCUS_LIST);
+                    self.open_chat = None;
+                    self.platform.drawer_open = false;
+                    self.mobile_page = MobilePage::Panel;
+                    self.search_state.in_chat.close();
+                    self.release_unpainted_standing_state();
+                }
+                self.drain_backend_events();
+                self.refresh_view();
+                self.refresh_rows(RowsRefresh::Reset);
+                cx.notify();
+                Ok(serde_json::json!({"chat_id": chat_id, "archived": archived}))
+            }
+            "send_text" => {
+                self.require_demo_or_fake("send_text")?;
+                let chat_id = request["chat_id"]
+                    .as_u64()
+                    .ok_or("send_text needs a chat_id")?;
+                let text = request["text"].as_str().ok_or("send_text needs text")?;
+                if text.is_empty() || text.len() > 4096 {
+                    return Err("text must be 1 to 4096 bytes".to_owned());
+                }
+                // Fake-backend live mode only: demo mode
+                // has no backend session to answer, and a
+                // real account is refused by the gate
+                // above, the egui rule.
+                if self.mode != ShellMode::Live {
+                    return Err("send_text needs a fake-backend live session".to_owned());
+                }
+                let id = ChatId(u32::try_from(chat_id).map_err(|_| {
+                    format!("no chat with id {chat_id} in the list")
+                })?);
+                if self.view.chat(id).is_none() {
+                    return Err(format!("no chat with id {chat_id} in the list"));
+                }
+                self.backend
+                    .send_message(id, text, None, &[])
+                    .map_err(|error| error.to_string())?;
+                self.drain_backend_events();
+                self.refresh_view();
+                if self.open_chat == Some(id) {
+                    self.refresh_rows(RowsRefresh::Append);
+                }
+                cx.notify();
+                Ok(serde_json::json!({"chat_id": chat_id, "sent": true}))
+            }
+            "assert_state" => {
+                let field = request["field"]
+                    .as_str()
+                    .ok_or("assert_state needs a field")?;
+                let expected = request.get("equals").ok_or("assert_state needs equals")?;
+                let dump = diagnostics::state_dump_json(
+                    &self.diagnostics_snapshot(),
+                    env!("CARGO_PKG_VERSION"),
+                );
+                let state: serde_json::Value = serde_json::from_str(&dump)
+                    .map_err(|error| format!("state dump did not round-trip: {error}"))?;
+                let actual = state
+                    .get(field)
+                    .ok_or_else(|| format!("unknown state field {field}"))?;
+                Ok(serde_json::json!({
+                    "field": field,
+                    "ok": actual == expected,
+                    "actual": actual,
+                }))
+            }
+            "export_bundle" => {
+                let dump = diagnostics::state_dump_json(
+                    &self.diagnostics_snapshot(),
+                    env!("CARGO_PKG_VERSION"),
+                );
+                let path = diagnostics::export_bundle(
+                    &backend_data_dir(),
+                    dump,
+                    env!("CARGO_PKG_VERSION"),
+                )?;
+                Ok(serde_json::json!({"bundle": path.display().to_string()}))
+            }
+            "screenshot" => Err(
+                "screenshot is not available in the GPUI shell; the pinned GPUI stack                  documents no live-window capture path"
+                    .to_owned(),
+            ),
+            other => Err(format!(
+                "unknown action {other}; actions: state, surfaces, navigate, select_chat,                  search, archive, send_text, assert_state, export_bundle, screenshot"
+            )),
+        }
+    }
+
+    /// Lands a dev-protocol navigate name through the
+    /// same doors a tap uses, then verifies the landing
+    /// stood: a door a gate held answers an error, never
+    /// a screen name nothing paints. The search-family
+    /// pages stand on the search destination and the bug
+    /// center is an overlay, so their verification reads
+    /// the page and the overlay, not the destination.
+    #[cfg(any(debug_assertions, test))]
+    fn dev_navigate(&mut self, name: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let destination = match name {
+            "chats" => Some(Destination::Chats),
+            "calls" => Some(Destination::Surface(Surface::Calls)),
+            // The egui screen name for the status surface.
+            "status" | "updates" => Some(Destination::Surface(Surface::Status)),
+            "channels" => Some(Destination::Surface(Surface::Channels)),
+            "communities" => Some(Destination::Surface(Surface::Communities)),
+            "settings" => Some(Destination::Surface(Surface::Settings)),
+            "theme" => Some(Destination::Surface(Surface::Theme)),
+            "location" => Some(Destination::Surface(Surface::Location)),
+            "media" => Some(Destination::Surface(Surface::Media)),
+            "about" => Some(Destination::Surface(Surface::About)),
+            "new-chat" => Some(Destination::NewChat),
+            "business" => Some(Destination::Business),
+            "connect" => Some(Destination::Connect),
+            _ => None,
+        };
+        if let Some(destination) = destination {
+            self.close_bug_center();
+            // Leaving the connect screen lands directly,
+            // the connect Back door; every other landing
+            // goes through the opening guard. The pairing
+            // gate holds inside `land` either way.
+            if self.destination == Destination::Connect {
+                self.land(destination, cx);
+            } else {
+                self.go(destination, cx);
+            }
+            if self.destination != destination {
+                return Err(format!("navigate to {name} did not land; a gate holds the window"));
+            }
+            return Ok(());
+        }
+        let page = match name {
+            "search" => Some(search::SearchPage::Global),
+            "archived" => Some(search::SearchPage::Archived),
+            "starred" => Some(search::SearchPage::Starred),
+            "labels" => Some(search::SearchPage::Labels),
+            _ => None,
+        };
+        if let Some(page) = page {
+            self.close_bug_center();
+            self.open_search_page(page.clone(), cx);
+            if self.destination != Destination::Surface(Surface::Search)
+                || self.search_state.page != page
+            {
+                return Err(format!("navigate to {name} did not land; a gate holds the window"));
+            }
+            return Ok(());
+        }
+        if name == "bug-center" {
+            self.open_bug_center(cx);
+            if !self.bug_open {
+                return Err(
+                    "navigate to bug-center did not land; a gate holds the window".to_owned()
+                );
+            }
+            return Ok(());
+        }
+        Err(format!("unknown screen {name}; see surfaces"))
     }
 
     /// The fixed-vocabulary session summary an error
@@ -29118,6 +29459,7 @@ impl Render for Shell {
         // The one-shot diagnostic flags land on this first
         // frame, layout truth already mirrored above.
         self.consume_pending_diagnostics(cx);
+        self.ensure_dev_protocol_timer(cx);
         // Behind the app gate nothing drains and no
         // queued notice or open lands, the egui halt.
         if !self.app_locked() {
@@ -31996,6 +32338,118 @@ mod tests {
             .expect("probe window opens");
         let shell = captured.borrow_mut().take().expect("shell captured");
         shell.update(&mut cx, run);
+    }
+
+    /// The dev protocol drives the standing shell through
+    /// its real doors: navigate lands and verifies,
+    /// select_chat opens, search counts without bodies,
+    /// archive mutates in demo, send_text refuses demo,
+    /// screenshot refuses by name, and the app lock
+    /// refuses everything.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn dev_protocol_actions_drive_the_shell_and_refuse_honestly() {
+        with_headless_shell(|shell, cx| {
+            shell.dev_protocol = true;
+            shell.debug_mode = true;
+            let state =
+                shell.dev_action("state", &serde_json::json!({}), cx).expect("state answers");
+            assert_eq!(state["dev_protocol"], true);
+            assert_eq!(state["live_mode"], false);
+            let surfaces =
+                shell.dev_action("surfaces", &serde_json::json!({}), cx).expect("surfaces answers");
+            assert!(surfaces["surfaces"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row == "settings")));
+            let landed = shell
+                .dev_action("navigate", &serde_json::json!({"screen": "settings"}), cx)
+                .expect("navigate lands");
+            assert_eq!(landed["screen"], "settings");
+            assert_eq!(shell.destination, Destination::Surface(Surface::Settings));
+            assert!(shell
+                .dev_action("navigate", &serde_json::json!({"screen": "nope"}), cx)
+                .is_err());
+            assert!(shell
+                .dev_action("navigate", &serde_json::json!({"screen": "lock"}), cx)
+                .is_err());
+            let archived_page = shell
+                .dev_action("navigate", &serde_json::json!({"screen": "archived"}), cx)
+                .expect("the archived page lands");
+            assert_eq!(archived_page["screen"], "archived");
+            assert_eq!(shell.search_state.page, search::SearchPage::Archived);
+            shell
+                .dev_action("navigate", &serde_json::json!({"screen": "search"}), cx)
+                .expect("search lands on the global page");
+            assert_eq!(shell.search_state.page, search::SearchPage::Global);
+            shell
+                .dev_action("navigate", &serde_json::json!({"screen": "bug-center"}), cx)
+                .expect("the bug center opens");
+            assert!(shell.bug_open);
+            shell
+                .dev_action("navigate", &serde_json::json!({"screen": "chats"}), cx)
+                .expect("navigate leaves the bug center");
+            assert!(!shell.bug_open);
+            assert_eq!(shell.destination, Destination::Chats);
+            let (chat, _) = two_chat_ids(shell);
+            let selected = shell
+                .dev_action("select_chat", &serde_json::json!({"chat_id": chat.0}), cx)
+                .expect("select_chat opens");
+            assert_eq!(selected["selected_chat"], chat.0);
+            assert_eq!(shell.open_chat, Some(chat));
+            assert!(shell
+                .dev_action("select_chat", &serde_json::json!({"chat_id": 999_999}), cx,)
+                .is_err());
+            let search = shell
+                .dev_action("search", &serde_json::json!({"query": "no-such-token-zzz"}), cx)
+                .expect("search answers");
+            assert_eq!(search["matches"], 0);
+            assert!(shell.dev_action("search", &serde_json::json!({"query": ""}), cx).is_err());
+            let assertion = shell
+                .dev_action(
+                    "assert_state",
+                    &serde_json::json!({"field": "live_mode", "equals": false}),
+                    cx,
+                )
+                .expect("assert_state answers");
+            assert_eq!(assertion["ok"], true);
+            assert!(shell
+                .dev_action("assert_state", &serde_json::json!({"field": "nope", "equals": 1}), cx,)
+                .is_err());
+            // Demo archives for real and closes the open
+            // pane; send_text needs the fake live session.
+            let archived = shell
+                .dev_action(
+                    "archive",
+                    &serde_json::json!({"chat_id": chat.0, "archived": true}),
+                    cx,
+                )
+                .expect("archive works in demo");
+            assert_eq!(archived["archived"], true);
+            assert!(shell.view.chat(chat).is_some_and(|row| row.archived));
+            assert_eq!(shell.open_chat, None);
+            assert!(shell
+                .dev_action(
+                    "send_text",
+                    &serde_json::json!({"chat_id": chat.0, "text": "hello"}),
+                    cx,
+                )
+                .is_err());
+            let shot = shell
+                .dev_action("screenshot", &serde_json::json!({}), cx)
+                .expect_err("screenshot refuses by name");
+            assert!(shot.contains("no live-window capture"), "{shot}");
+            assert!(shell.dev_action("bogus", &serde_json::json!({}), cx).is_err());
+            // Behind the app lock nothing answers.
+            shell.gate = Some(GateState::new(GatePurpose::App));
+            assert!(shell.dev_action("state", &serde_json::json!({}), cx).is_err());
+            assert!(shell
+                .dev_action(
+                    "archive",
+                    &serde_json::json!({"chat_id": chat.0, "archived": false}),
+                    cx,
+                )
+                .is_err());
+        });
     }
 
     /// Tab from the caption of an album staged while a

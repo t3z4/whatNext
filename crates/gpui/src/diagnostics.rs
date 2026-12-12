@@ -1,8 +1,10 @@
-//! One-shot launch diagnostics: `--state-dump <path>` and
+//! Launch diagnostics: the one-shot `--state-dump <path>` and
 //! `--diagnostic-bundle`, the egui `consume_pending_dev_actions`
-//! contract. Both compile into debug and test builds only; in a
-//! release build the flags are inert, exactly as the egui stubs
-//! leave them, and `--debug` writes structured logs alone.
+//! contract, and the `--dev-protocol` file channel the shell
+//! polls, the egui `poll_dev_protocol` contract. All compile
+//! into debug and test builds only; in a release build the
+//! flags are inert, exactly as the egui stubs leave them, and
+//! `--debug` writes structured logs alone.
 //!
 //! The dump is counts and mode only. Never names, titles, JIDs,
 //! phone numbers or message bodies, so it is safe to attach to
@@ -28,7 +30,43 @@ pub struct LaunchDiagnostics {
     /// Advanced choice turns logging on beside it but is not
     /// debug mode, the egui split.
     pub debug: bool,
+    /// `--dev-protocol`: poll the local file channel in the
+    /// data dir for JSON requests. Implies debug, the egui
+    /// rule, so the log ring feeds the state answers.
+    pub dev_protocol: bool,
 }
+
+/// Every name the dev protocol's `navigate` action accepts
+/// and its `surfaces` action returns: the destinations this
+/// shell paints, named as the state dump names them, plus
+/// the search-family pages and the bug center overlay that
+/// stand on a destination of their own. The app lock gate
+/// is not a navigate target: the egui `locked` screen is
+/// the locked-chats folder, a different surface, and no
+/// door here locks the window for a file request. The
+/// debug inspector is not listed either: it does not stand
+/// in this shell yet, so naming it would promise a page
+/// nothing paints.
+pub const DEV_SURFACES: &[&str] = &[
+    "chats",
+    "calls",
+    "status",
+    "channels",
+    "communities",
+    "settings",
+    "theme",
+    "location",
+    "media",
+    "search",
+    "archived",
+    "starred",
+    "labels",
+    "about",
+    "new-chat",
+    "business",
+    "connect",
+    "bug-center",
+];
 
 impl LaunchDiagnostics {
     /// Parses the diagnostic flags out of a launch argv. Every
@@ -43,6 +81,10 @@ impl LaunchDiagnostics {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--debug" => parsed.debug = true,
+                "--dev-protocol" => {
+                    parsed.dev_protocol = true;
+                    parsed.debug = true;
+                }
                 "--diagnostic-bundle" => parsed.diagnostic_bundle = true,
                 "--state-dump" => {
                     if let Some(path) = args.next() {
@@ -87,6 +129,8 @@ pub struct StateSnapshot {
     pub link_status: &'static str,
     /// `--debug` stood on the command line.
     pub debug_mode: bool,
+    /// `--dev-protocol` stood on the command line.
+    pub dev_protocol: bool,
     /// Chats in the standing snapshot.
     pub chats: usize,
     /// Unread total across those chats.
@@ -103,9 +147,8 @@ pub struct StateSnapshot {
 
 /// The machine-readable state dump, schema 1, the egui field
 /// set over the facts this shell actually holds: no git or
-/// target stamp (this crate has no build script minting them)
-/// and no dev-protocol flag (that channel does not stand
-/// here yet), rather than invented values.
+/// target stamp, because this crate has no build script
+/// minting them, rather than invented values.
 #[must_use]
 pub fn state_dump_json(snapshot: &StateSnapshot, version: &str) -> String {
     let dump = serde_json::json!({
@@ -121,15 +164,66 @@ pub fn state_dump_json(snapshot: &StateSnapshot, version: &str) -> String {
         "fake_backend": snapshot.fake_backend,
         "link_status": snapshot.link_status,
         "debug_mode": snapshot.debug_mode,
+        "dev_protocol": snapshot.dev_protocol,
         "chats": snapshot.chats,
         "unread_total": snapshot.unread_total,
         "selected_chat": snapshot.selected_chat,
         "conversation_messages_loaded": snapshot.conversation_messages_loaded,
         "notice_present": snapshot.notice_present,
         "trace_entries": snapshot.trace_entries,
-        "surfaces": crate::surfaces::Surface::ALL.map(|surface| surface.name()),
+        "surfaces": DEV_SURFACES,
     });
     serde_json::to_string_pretty(&dump).unwrap_or_else(|_| "{}".to_owned())
+}
+
+/// One poll of the dev-protocol file channel under
+/// `<data dir>/dev-protocol/`, the egui `poll_dev_protocol`
+/// contract: the agent writes `request.json`
+/// (`{"id": "...", "action": "...", ...}`), the handler
+/// answers the action, and the response lands in
+/// `response.json` through a renamed temp file, owner-only,
+/// with the request consumed. An id that already answered
+/// is left standing unanswered, the egui dedupe, so a
+/// request the agent re-reads never runs twice; the next
+/// request overwrites it. A request that is not JSON
+/// answers the egui bad-request error under an empty id.
+/// Returns whether a response was written, so the shell
+/// notifies only when the channel actually moved.
+pub fn poll_dev_protocol(
+    dir: &Path,
+    last_request: &mut Option<String>,
+    mut handle: impl FnMut(&str, &serde_json::Value) -> Result<serde_json::Value, String>,
+) -> bool {
+    let request_path = dir.join("request").with_extension("json");
+    let Ok(text) = std::fs::read_to_string(&request_path) else {
+        return false;
+    };
+    let response = match serde_json::from_str::<serde_json::Value>(&text) {
+        Ok(request) => {
+            let id = request["id"].as_str().unwrap_or("").to_owned();
+            if !id.is_empty() && last_request.as_deref() == Some(&id) {
+                return false;
+            }
+            *last_request = Some(id.clone());
+            let action = request["action"].as_str().unwrap_or("");
+            match handle(action, &request) {
+                Ok(result) => serde_json::json!({"id": id, "ok": true, "result": result}),
+                Err(message) => serde_json::json!({"id": id, "ok": false, "error": message}),
+            }
+        }
+        Err(error) => {
+            serde_json::json!({"id": "", "ok": false, "error": format!("bad request json: {error}")})
+        }
+    };
+    let _ = std::fs::create_dir_all(dir);
+    let response_path = dir.join("response").with_extension("json");
+    let mut tmp = response_path.clone().into_os_string();
+    tmp.push(".tmp");
+    if write_private(Path::new(&tmp), response.to_string().as_bytes()).is_ok() {
+        let _ = std::fs::rename(Path::new(&tmp), &response_path);
+    }
+    let _ = std::fs::remove_file(&request_path);
+    true
 }
 
 /// Writes a file owner-only on Unix (state dumps and bundles
@@ -253,6 +347,7 @@ mod tests {
             fake_backend: false,
             link_status: "demo",
             debug_mode: true,
+            dev_protocol: true,
             chats: 3,
             unread_total: 7,
             selected_chat: Some(2),
@@ -265,10 +360,13 @@ mod tests {
     #[test]
     fn launch_flags_parse_the_egui_spellings() {
         let parsed = LaunchDiagnostics::parse(
-            ["--demo", "--debug", "--state-dump", "/tmp/dump.json", "--diagnostic-bundle"]
+            ["--demo", "--state-dump", "/tmp/dump.json", "--diagnostic-bundle", "--dev-protocol"]
                 .map(str::to_owned),
         );
-        assert!(parsed.debug && parsed.diagnostic_bundle && parsed.pending());
+        // The dev protocol implies debug, the egui rule.
+        assert!(
+            parsed.debug && parsed.dev_protocol && parsed.diagnostic_bundle && parsed.pending()
+        );
         assert_eq!(parsed.state_dump.as_deref(), Some(Path::new("/tmp/dump.json")));
         // A trailing --state-dump with no path arms nothing,
         // and a plain launch stands empty.
@@ -289,11 +387,79 @@ mod tests {
         assert_eq!(dump["conversation_messages_loaded"], 11);
         assert_eq!(dump["trace_entries"], 5);
         assert!(dump["surfaces"].as_array().is_some_and(|rows| !rows.is_empty()));
+        assert_eq!(dump["dev_protocol"], true);
         // No field a name, title, JID or body could ride, and
-        // no invented git, target or dev-protocol stamp.
-        for absent in ["git", "target", "dev_protocol", "name", "title", "jid", "body"] {
+        // no invented git or target stamp.
+        for absent in ["git", "target", "name", "title", "jid", "body"] {
             assert!(dump.get(absent).is_none(), "{absent} must not stand in the dump");
         }
+    }
+
+    #[test]
+    fn dev_protocol_channel_answers_dedupes_and_consumes() {
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-dev-protocol-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let request = dir.join("request").with_extension("json");
+        let response = dir.join("response").with_extension("json");
+        let mut last = None;
+        // No request standing: the poll moves nothing.
+        assert!(!poll_dev_protocol(&dir, &mut last, |_, _| {
+            panic!("no request, no handler call")
+        }));
+        std::fs::write(&request, r#"{"id": "1", "action": "state"}"#).unwrap();
+        assert!(poll_dev_protocol(&dir, &mut last, |action, _| {
+            assert_eq!(action, "state");
+            Ok(serde_json::json!({"screen": "chats"}))
+        }));
+        assert!(!request.exists(), "the request is consumed");
+        let answered: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&response).unwrap()).unwrap();
+        assert_eq!(answered["id"], "1");
+        assert_eq!(answered["ok"], true);
+        assert_eq!(answered["result"]["screen"], "chats");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&response).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // The same id again stands unanswered, the egui
+        // dedupe, until a new id overwrites it.
+        std::fs::write(&request, r#"{"id": "1", "action": "state"}"#).unwrap();
+        assert!(!poll_dev_protocol(&dir, &mut last, |_, _| {
+            panic!("a duplicate id never runs twice")
+        }));
+        assert!(request.exists());
+        // A handler error and a bad request both answer
+        // ok false with the named error, and consume.
+        std::fs::write(&request, r#"{"id": "2", "action": "bogus"}"#).unwrap();
+        assert!(poll_dev_protocol(&dir, &mut last, |action, _| {
+            Err(format!("unknown action {action}"))
+        }));
+        let refused: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&response).unwrap()).unwrap();
+        assert_eq!(refused["ok"], false);
+        assert_eq!(refused["error"], "unknown action bogus");
+        std::fs::write(&request, "not json").unwrap();
+        assert!(poll_dev_protocol(&dir, &mut last, |_, _| {
+            panic!("bad json never reaches the handler")
+        }));
+        let bad: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&response).unwrap()).unwrap();
+        assert_eq!(bad["id"], "");
+        assert_eq!(bad["ok"], false);
+        assert!(bad["error"].as_str().is_some_and(|e| e.starts_with("bad request json")));
+        assert!(!request.exists());
+        // Every surface the channel names is unique, and
+        // the gate and the inspector stay unlisted.
+        let mut seen = std::collections::HashSet::new();
+        for name in DEV_SURFACES {
+            assert!(seen.insert(*name), "duplicate surface {name}");
+        }
+        assert!(!DEV_SURFACES.contains(&"lock") && !DEV_SURFACES.contains(&"debug"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
