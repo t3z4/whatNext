@@ -4663,8 +4663,8 @@ mod tests {
         // labels lane names its dropdown, bubble strip
         // and business labels strings, the media lane
         // names its viewer strings, and the shell lane
-        // names its toast close string through the
-        // catalog.
+        // toast close names common.close at its paint
+        // and registry sites.
         assert_eq!(checked, 2877, "statically named lookup keys scanned");
     }
 
@@ -16931,8 +16931,8 @@ mod tests {
         // labels lane dropdown, bubble strip and
         // business labels lookups and their three new
         // catalog rows, the media lane viewer lookups,
-        // and the shell lane toast close lookup and its
-        // test site.
+        // and the shell lane toast close common.close
+        // sites.
         assert_eq!(checked, 6900, "key-shaped literal sites scanned");
     }
 

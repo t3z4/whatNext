@@ -10621,69 +10621,6 @@ report at `missing_tiles=0` in both. A fourth fix
   aarch64, https clone of `gpui` reset to the batch 33
   base, the lane patch sha256
   4b70148c83588c62f673311ee42bfe25b19bffb5dc2aea137dc2c7e01d29aa1d
-- Batch 34 media lane (branch `feat/gpui-media34` over
-  batch 33 `6604cbb`). The viewer header now carries the
-  egui top bar whole: star, download and forward share
-  its gating (a view-once item carries none of them, a
-  channel no star or forward, the star label flips with
-  the item), and the overflow sheet stands under the
-  header with message info on my own media outside a
-  channel and delete for me under the item menu's
-  delete rule, no button at all when no row applies.
-  Stepping, jumping or hiding the chrome dismisses the
-  sheet, and a pick revalidates against the standing
-  item and its chat before the viewer closes onto the
-  receipt panel over that conversation or the delete
-  path, the egui order. A media save in flight now
-  dispatches once: the gallery menu, viewer header and
-  message menu share one funnel whose mark arms only
-  after dispatch and retires on that download's own
-  saved or failed event, the failure naming its message
-  through the port instead of a bare action failure
-  that also settled call and business state beside it.
-  Caption, video transport and GIF badge, album grid
-  and caption, and the starred tile disc audited
-  against egui with no further gap found. One new test
-  locks the overflow gating and sheet dismissal; the
-  i18n pins move to 2851 checked and 6866 dotted for
-  the overflow row and more-options sites. Gate on the
-  lane box (folk-media34, poetic-crow-58553, rust large
-  aarch64, clone of the gpui branch at the base plus
-  the lane patch, patch sha256
-  7a1385195a86769c87739b160d982c1bce5e3af91e0ffdb283fd38128f44cbec
-- Batch 34 shell lane (branch `feat/gpui-shell34` over
-  batch 33 `6604cbb`). Escape on a drilled drawer
-  sub-page now steps back to the drawer root first and
-  only the root's Escape closes the drawer, the egui
-  dock peel through the header back arrow's own path;
-  it closed the whole drawer from any sub-page before.
-  The toast card takes the egui notice anatomy: the
-  message reads in the primary ink in every voice, an
-  error marked by its danger info glyph alone, and a
-  busy or error card carries its close button beside
-  the single action while an info card carries none
-  and dismisses itself; a busy card never expires, so
-  the missing close left it standing until replaced.
-  The toast action and close are registered focus
-  stops after the drawer, ring painted, landing ends
-  any field edit, and Enter and Space dispatch them
-  only with no deferred layer over the card and no
-  field edit standing; behind the gate the card
-  registers nothing and answers nothing. Window resize
-  breakpoints (804 single-pane, 1.75 portrait gate,
-  550 drawer overlay threshold, list panel share and
-  floors), search and settings drill Escape, the nav,
-  header, panel, drawer, selection, settings, staged,
-  connect, account and crash focus dispatch, the
-  500 ms tooltip delay and the one-at-a-time toast
-  queue with its 5 s, 10 s and never-expire TTLs
-  audited against egui with no further gap found. The
-  i18n pins move to 2849 checked and 6864 dotted for
-  the two `common.close` sites. Gate on the lane box
-  (folk-shell34, golden-vervet-32316, rust large
-  aarch64, clone of the gpui branch at the base plus
-  the lane patch with sha256
-  0693322397e124cca55eedbe6851af306cba5995520fdaefae4d58f02b15658e
   identical local and box before this entry, system
   link libraries installed on the box, paused after):
   fmt `--all --check` clean, clippy `-p gpui-app
@@ -10797,6 +10734,40 @@ report at `missing_tiles=0` in both. A fourth fix
   time, the divider against a live linked account
   whose history window lands after the open snapshot,
   live QR pairing, Windows and macOS.
+- Batch 34 media lane (branch `feat/gpui-media34` over
+  batch 33 `6604cbb`). The viewer header now carries the
+  egui top bar whole: star, download and forward share
+  its gating (a view-once item carries none of them, a
+  channel no star or forward, the star label flips with
+  the item), and the overflow sheet stands under the
+  header with message info on my own media outside a
+  channel and delete for me under the item menu's
+  delete rule, no button at all when no row applies.
+  Stepping, jumping or hiding the chrome dismisses the
+  sheet, and a pick revalidates against the standing
+  item and its chat before the viewer closes onto the
+  receipt panel over that conversation or the delete
+  path, the egui order. A media save in flight now
+  dispatches once: the gallery menu, viewer header and
+  message menu share one funnel whose mark arms only
+  after dispatch and retires on that download's own
+  saved or failed event, the failure naming its message
+  through the port instead of a bare action failure
+  that also settled call and business state beside it.
+  Caption, video transport and GIF badge, album grid
+  and caption, and the starred tile disc audited
+  against egui with no further gap found. One new test
+  locks the overflow gating and sheet dismissal; the
+  i18n pins move to 2851 checked and 6866 dotted for
+  the overflow row and more-options sites. Gate on the
+  lane box (folk-media34, poetic-crow-58553, rust large
+  aarch64, clone of the gpui branch at the base plus
+  the lane patch, patch sha256
+  7a1385195a86769c87739b160d982c1bce5e3af91e0ffdb283fd38128f44cbec
+  identical local and box before this entry, system
+  link libraries installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
   `headless-shots`, 909 gpui-app tests passed in the
   default configuration and 942 with `headless-shots`
   (0 failed in both; 1 ignored capture with the
@@ -10807,6 +10778,43 @@ report at `missing_tiles=0` in both. A fourth fix
   dedupe against a live linked account, status save
   dedupe (its settlement names no status), live QR
   pairing, Windows and macOS.
+- Batch 34 shell lane (branch `feat/gpui-shell34` over
+  batch 33 `6604cbb`). Escape on a drilled drawer
+  sub-page now steps back to the drawer root first and
+  only the root's Escape closes the drawer, the egui
+  dock peel through the header back arrow's own path;
+  it closed the whole drawer from any sub-page before.
+  The toast card takes the egui notice anatomy: the
+  message reads in the primary ink in every voice, an
+  error marked by its danger info glyph alone, and a
+  busy or error card carries its close button beside
+  the single action while an info card carries none
+  and dismisses itself; a busy card never expires, so
+  the missing close left it standing until replaced.
+  The toast action and close are registered focus
+  stops after the drawer, ring painted, landing ends
+  any field edit, and Enter and Space dispatch them
+  only with no deferred layer over the card and no
+  field edit standing; behind the gate the card
+  registers nothing and answers nothing. Window resize
+  breakpoints (804 single-pane, 1.75 portrait gate,
+  550 drawer overlay threshold, list panel share and
+  floors), search and settings drill Escape, the nav,
+  header, panel, drawer, selection, settings, staged,
+  connect, account and crash focus dispatch, the
+  500 ms tooltip delay and the one-at-a-time toast
+  queue with its 5 s, 10 s and never-expire TTLs
+  audited against egui with no further gap found. The
+  i18n pins move to 2849 checked and 6864 dotted for
+  the two `common.close` sites. Gate on the lane box
+  (folk-shell34, golden-vervet-32316, rust large
+  aarch64, clone of the gpui branch at the base plus
+  the lane patch with sha256
+  0693322397e124cca55eedbe6851af306cba5995520fdaefae4d58f02b15658e
+  identical local and box before this entry, system
+  link libraries installed on the box, paused after):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
   `headless-shots`, 908 gpui-app tests passed in the
   default configuration and 942 with `headless-shots`
   (0 failed in both; 1 ignored capture with the
@@ -10819,3 +10827,48 @@ report at `missing_tiles=0` in both. A fourth fix
   is unproven), the busy toast spinner (the card
   carries the accent dot, no spinner primitive
   stands), live QR pairing, Windows and macOS.
+- Batch 34 integration (all six lanes merged into
+  `gpui` one by one, no cherry-picking: bug bundle,
+  chat list, labels, conversation, media, shell; the
+  lane entries above stand rebuilt in that merge
+  order, because the union merges interleaved their
+  shared gate lines). The seam review named one real
+  defect: a media download failure queued as an info
+  notice, so it raised the info toast with no close
+  and dismissed itself, where the egui settle speaks
+  the error notice and the shell lane's error card
+  carries its close. Queued notices now carry their
+  toast kind and the failure queues as the error
+  notice, locked by the toast dispatch test. The
+  other seams stand clean: the bubble tag strip and
+  its album union stamp onto message rows alone, so
+  the unread divider row above its anchor or album
+  carries no tags and breaks the run as before; the
+  mention circle rides the unread tail on label
+  filtered rows through the same row data, and the
+  lists dropdown pick narrows over the All base; the
+  crash report loads once in the live shell, demo
+  reads no real log, and dismissing or reporting it
+  settles on disk beside the toast stops. The i18n
+  pins settle at 2877 checked and 6900 dotted, 1716
+  central keys and 471 GPUI-only, the sum of the lane
+  deltas over the batch 33 pins. Gate once on the
+  integration box (folk-integration34,
+  set-gannet-75796, rust large aarch64, https clone
+  reset to the remote `gpui` head `6604cbb` plus the
+  integration patch, patch sha256
+  9357878df8ce3ac203e88ae77c37d8c47e363b67333f0072b7bc6784b972e507
+  identical local and box, system link libraries and
+  cmake installed on the box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 915 gpui-app tests passed in the
+  default configuration and 950 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The capture
+  run painted 314 shots, every report line at
+  `missing_tiles=0`. Still UNVERIFIED: everything the
+  six lane entries above name, none of it re-proven
+  by this gate, which proves the seams only;
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
