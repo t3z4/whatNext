@@ -226,7 +226,7 @@ directories = "6"
 # unimplemented on Windows in the pinned 0.2.2, so the
 # registry write is ours, as in egui.
 [target.'cfg(windows)'.dependencies]
-tray-icon = "0.27"
+tray-icon = "0.28"
 winreg = "0.55"
 
 # System tray residence (NSStatusItem via AppKit): the

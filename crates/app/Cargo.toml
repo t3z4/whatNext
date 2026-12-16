@@ -143,7 +143,7 @@ zbus = "4"
 # tray crate over Shell_NotifyIcon, with its re-exported
 # muda menus. Windows only here: Linux keeps ksni over
 # D-Bus, and macOS has its own section below.
-tray-icon = "0.27"
+tray-icon = "0.28"
 # Autostart (the per-user Run key) and protocol self-registration
 # (the Classes keys for both link schemes), in autostart.rs.
 # Windows only: Linux and macOS register with plain file writes.
