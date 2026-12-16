@@ -203,7 +203,7 @@ gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }
 # needed. Linux only: the tray hosts this speaks to are
 # the Linux desktops'. Windows and macOS carry tray-icon
 # below (see src/desktop.rs).
-ksni = "0.2"
+ksni = "0.3"
 # The session-bus client ksni rides on, used directly for
 # the tray-watcher host check.
 zbus = "4"

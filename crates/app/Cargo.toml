@@ -133,7 +133,7 @@ eframe = { version = "0.37", default-features = false, features = ["default_font
 # D-Bus implementation, so no native appindicator library is
 # needed. Linux only: the tray hosts this speaks to are the
 # Linux desktops'.
-ksni = "0.2"
+ksni = "0.3"
 # The session-bus client ksni rides on, used directly for
 # the tray-watcher liveness check.
 zbus = "4"
