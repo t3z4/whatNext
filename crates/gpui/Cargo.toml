@@ -227,7 +227,7 @@ directories = "6"
 # registry write is ours, as in egui.
 [target.'cfg(windows)'.dependencies]
 tray-icon = "0.27"
-winreg = "0.55"
+winreg = "0.56"
 
 # System tray residence (NSStatusItem via AppKit): the
 # same tray-icon and muda menu the Windows section

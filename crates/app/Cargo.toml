@@ -147,7 +147,7 @@ tray-icon = "0.27"
 # Autostart (the per-user Run key) and protocol self-registration
 # (the Classes keys for both link schemes), in autostart.rs.
 # Windows only: Linux and macOS register with plain file writes.
-winreg = "0.55"
+winreg = "0.56"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # System tray residence (NSStatusItem via AppKit): created
