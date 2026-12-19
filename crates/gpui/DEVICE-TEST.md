@@ -5,7 +5,8 @@ checklist is the device stage for the GPUI rewrite: the
 proofs no worker box can stand, because each one needs a
 real window, a real GPU, a real microphone, an OS input
 method, an OS tray, or a live linked account. Checked
-parity stands at 94/110 after batch 152. The sixteen open
+parity stands at 94/110 after batch 154 (the batch 152
+recount, unchanged through batch 153). The sixteen open
 items are 18, 30, 35, 43, 58, 65, 83, 86, 90, 91, 92, 96,
 97, 101, 109 and 110, and this sitting speaks to most of
 them, never to all of them:

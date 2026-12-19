@@ -11,16 +11,16 @@ that variant.
 
 ## Verdict table
 
-Verdicts summarise the log through the batch 57 integration
-and the named lanes after it, plus the hardening entries at
-the end of the log. "Coded" means the module paints the
-surface in code; where an entry names a gate or capture, that
+Verdicts summarise the log through batch 154 and the named
+lanes in it, plus the hardening entries at the end of the
+log. "Coded" means the module paints the surface in code; where an entry names a gate or capture, that
 proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
 1:1 verdict. Checked parity stands at 94 of 110 items after
-batch 152: a core surface passing the adopted
+batch 154 (the batch 152 recount, unchanged through batch
+153): a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the

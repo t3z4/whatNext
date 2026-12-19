@@ -2,7 +2,8 @@
 
 One sitting, owner device only. These native frames unlock the
 anatomy gate for surfaces that have no frozen reference pair yet.
-Checked parity stands at 94/110 after batch 152, whose
+Checked parity stands at 94/110 after batch 154 (the
+batch 152 recount, unchanged through batch 153), whose
 three lanes checked items 28, 44, 45, 87, 88, 89, 93,
 94, 98, 99, 103, 105 and 106 on their core anatomy and
 backing; these

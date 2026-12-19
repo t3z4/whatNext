@@ -2,13 +2,15 @@
 
 Branch `gpui` only. Backend, core, and store stay. The egui app crate
 is replaced surface by surface behind the same state contracts, so no
-surface ships until it matches the native reference at pixel level.
+surface ships until it passes the adopted anatomy gate against the
+native reference (see FINAL-AUDIT.md phase 3) with its backing proven.
 
 ## Order
 
-State at batch 30 (the batch log in `PARITY.md` is the record;
-nothing below is a 1:1 verdict, which still needs the native
-screenshot pair and a real GPU window per surface):
+State at batch 154 (the batch log in `PARITY.md` is the record;
+checked parity stands at 94/110 on anatomy plus backing, and the
+sixteen open items and their closing evidence stand in
+`FINAL-AUDIT.md`):
 
 1. Shell: coded (rail 64, chat list 440, conversation, drawer
    push layout, mobile single pane at true 9:16, light and dark
@@ -40,10 +42,13 @@ screenshot pair and a real GPU window per surface):
 6. Platform: coded (tray, notifications, camera, video, drag
    and drop, file picker, update flow); per-platform proof on
    Windows and macOS is still owed.
-7. Proof: 310 headless shots stand in the ledger with no
-   native pair yet; frame time, memory, startup, idle CPU, and
-   scroll benchmarks on a real GPU window against the egui
-   build are still owed, as is live QR pairing.
+7. Proof: anatomy pairs stand behind the 94 checked items and
+   live QR pairing is proven in the ledger (193 chat roster,
+   receipts on the wire, archive restart seed). Still owed:
+   frame time, memory, startup, idle CPU, and scroll proof on a
+   real GPU window, the device sitting in `DEVICE-TEST.md`, the
+   remaining native frames in `OWNER-CAPTURE.md`, and the
+   contract and asset gaps named in `FINAL-AUDIT.md`.
 
 ## Rules
 
